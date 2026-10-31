@@ -692,6 +692,13 @@ void MainWindow::CheckUpdate() {
 #    endif
 #  endif
 #endif
+#ifdef ONLINESETI_EDITION
+#  ifdef ONLINESETI_CLIENT_MODE
+    search = "windows64-client";
+#  else
+    search = "windows64-pro";
+#  endif
+#endif
 #ifdef Q_OS_LINUX
 #  ifdef Q_PROCESSOR_X86_64
     search = "linux-amd64";

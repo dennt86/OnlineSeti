@@ -3,6 +3,7 @@ cmake_minimum_required(VERSION 3.20)
 project(qThrone VERSION 1.0)
 
 option(ONLINESETI_EDITION "Build the branded OnlineSeti Windows client" OFF)
+option(ONLINESETI_CLIENT_MODE "Build the simplified OnlineSeti client edition" OFF)
 
 set(CMAKE_INCLUDE_CURRENT_DIR ON)
 
@@ -732,8 +733,11 @@ target_compile_definitions(Throne PRIVATE
         SQLITE_OMIT_DESERIALIZE
         SQLITE_OMIT_JSON
 )
-if (ONLINESETI_EDITION)
+if (ONLINESETI_EDITION OR ONLINESETI_CLIENT_MODE)
     target_compile_definitions(Throne PRIVATE ONLINESETI_EDITION)
+endif()
+if (ONLINESETI_CLIENT_MODE)
+    target_compile_definitions(Throne PRIVATE ONLINESETI_CLIENT_MODE)
 endif()
 
 # Target Source Translations

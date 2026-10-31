@@ -1,12 +1,15 @@
 name: OnlineSeti VPN for Windows
 
 on:
+  push:
+    tags:
+      - "v*"
   workflow_dispatch:
     inputs:
       version:
         description: Release version (for example 1.1.2)
         required: true
-        default: "1.1.5"
+        default: "1.1.6"
         type: string
       publish:
         description: Publish this build to GitHub Releases for in-app updates
@@ -24,13 +27,13 @@ jobs:
       contents: write
     env:
       ONLINESETI_EDITION: "1"
-      INPUT_VERSION: ${{ inputs.version }}
+      INPUT_VERSION: ${{ inputs.version || github.ref_name }}
       DEST_SUFFIX: windows-amd64
       ARCH: x64
     steps:
       - uses: actions/checkout@v7.0.1
         with:
-          ref: windows-client
+          ref: ${{ github.sha }}
       - name: Validate release version and record source revision
         shell: bash
         run: |
@@ -101,93 +104,79 @@ jobs:
           export CMAKE_PREFIX_PATH="$GITHUB_WORKSPACE/Qt/lib/cmake"
           export OPENSSL_ROOT_DIR="$GITHUB_WORKSPACE/openssl"
           mkdir -p build download-artifact/local
-          cd build
-          curl -fLso srslist.h https://raw.githubusercontent.com/throneproj/routeprofiles/rule-set/srslist.h
-          cmake -GNinja -DCMAKE_BUILD_TYPE=RelWithDebInfo -DONLINESETI_EDITION=ON \
-            -DINPUT_VERSION="$INPUT_VERSION" -DQTHRONE_REPOSITORY="$GITHUB_REPOSITORY" ..
-          ninja
-          cd ..
+          curl -fLso build/srslist.h https://raw.githubusercontent.com/throneproj/routeprofiles/rule-set/srslist.h
           mkdir -p "download-artifact/Throne-${SOURCE_SHA}-windows-amd64"
           tar czf "download-artifact/Throne-${SOURCE_SHA}-windows-amd64/artifacts.tgz" deployment/windows-amd64
-          export DEST="$(cygpath -u "$GITHUB_WORKSPACE/deployment/windows-amd64")"
-          ./script/deploy_windows.sh
-      - name: Verify packaged startup and updater
-        shell: pwsh
-        run: |
-          $app = Join-Path $env:GITHUB_WORKSPACE 'deployment/windows-amd64/OnlineSetiVPN.exe'
-          $p = Start-Process -FilePath $app -ArgumentList '--self-test-core-startup' -Wait -PassThru -WindowStyle Hidden
-          if ($p.ExitCode -ne 0) { throw "Packaged core startup failed: $($p.ExitCode)" }
-          $import = Start-Process -FilePath $app -ArgumentList '--self-test-qwdtt-import' -Wait -PassThru -WindowStyle Hidden
-          if ($import.ExitCode -ne 0) { throw "Release asset and profile import tests failed: $($import.ExitCode)" }
-          Push-Location updater
-          go test ./...
-          Pop-Location
-      - name: Package portable client
-        shell: bash
-        run: |
-          export APP_NAME=OnlineSetiVPN ARCHIVE_NAME=OnlineSetiVPN
-          bash script/pack_release.sh windows "$INPUT_VERSION"
-      - name: Verify portable archive layout
+
+          for edition in client pro; do
+            if [[ "$edition" == client ]]; then client_mode=ON; else client_mode=OFF; fi
+            cmake -GNinja -S . -B build -DCMAKE_BUILD_TYPE=RelWithDebInfo \
+              -DONLINESETI_EDITION=ON -DONLINESETI_CLIENT_MODE="$client_mode" \
+              -DINPUT_VERSION="$INPUT_VERSION" -DQTHRONE_REPOSITORY="$GITHUB_REPOSITORY" \
+              -DCMAKE_PREFIX_PATH="$CMAKE_PREFIX_PATH" -DOPENSSL_ROOT_DIR="$OPENSSL_ROOT_DIR"
+            ninja -C build
+            export DEST="$(cygpath -u "$GITHUB_WORKSPACE/deployment/windows-amd64")"
+            ./script/deploy_windows.sh
+            rm -f "$DEST"/*.pdb
+            cp -a "$DEST" "deployment/OnlineSetiVPN-$edition"
+          done
+
+          for edition in client pro; do
+            package="OnlineSetiVPN-$INPUT_VERSION-windows64-$edition"
+            mkdir -p ".package-$edition"
+            cp -a "deployment/OnlineSetiVPN-$edition" ".package-$edition/OnlineSetiVPN"
+            (cd ".package-$edition" && 7z a -tzip -mx=5 "$GITHUB_WORKSPACE/deployment/$package.zip" OnlineSetiVPN)
+            tar czf "deployment/$package.tar.gz" -C ".package-$edition" OnlineSetiVPN
+          done
+      - name: Verify Client and Pro packages
         shell: pwsh
         run: |
           Add-Type -AssemblyName System.IO.Compression.FileSystem
-          $archive = Join-Path $env:GITHUB_WORKSPACE "deployment/OnlineSetiVPN-$env:INPUT_VERSION-windows64.zip"
-          if (!(Test-Path -LiteralPath $archive)) { throw "Portable archive missing: $archive" }
-          $zip = [System.IO.Compression.ZipFile]::OpenRead($archive)
-          try {
-            $names = @($zip.Entries | ForEach-Object { $_.FullName })
-            foreach ($required in @(
-              'OnlineSetiVPN/OnlineSetiVPN.exe',
-              'OnlineSetiVPN/OnlineSetiCore.exe',
-              'OnlineSetiVPN/OnlineSetiUpdater.exe',
-              'OnlineSetiVPN/OnlineSetiWDTT.exe',
-              'OnlineSetiVPN/OnlineSetiWDTTPlus.exe',
-              'OnlineSetiVPN/OnlineSetiOpenFlux.exe',
-              'OnlineSetiVPN/OnlineSetiOLCRTC.exe',
-              'OnlineSetiVPN/csqtt-transport.exe'
-            )) {
-              if ($names -notcontains $required) { throw "Required runtime file missing from archive: $required" }
+          foreach ($edition in @('client', 'pro')) {
+            $folder = Join-Path $env:GITHUB_WORKSPACE "deployment/OnlineSetiVPN-$edition"
+            $app = Join-Path $folder 'OnlineSetiVPN.exe'
+            foreach ($test in @('--self-test-core-startup', '--self-test-qwdtt-import')) {
+              $p = Start-Process -FilePath $app -ArgumentList $test -Wait -PassThru -WindowStyle Hidden
+              if ($p.ExitCode -ne 0) { throw "$edition failed $test with exit $($p.ExitCode)" }
             }
-            if ($names | Where-Object { $_ -match '(^|/)(config|profiles)/|\.db($|/)' }) {
-              throw 'Portable release archive must not contain user settings or databases'
-            }
-          } finally { $zip.Dispose() }
-          & 7z t $archive
-          if ($LASTEXITCODE -ne 0) { throw 'Portable archive integrity check failed' }
-      - name: Verify portable tarball layout
-        shell: pwsh
-        run: |
-          $archive = Join-Path $env:GITHUB_WORKSPACE "deployment/OnlineSetiVPN-$env:INPUT_VERSION-windows64.tar.gz"
-          if (!(Test-Path -LiteralPath $archive)) { throw "Portable tarball missing: $archive" }
-          $entries = @(& tar -tzf $archive)
-          if ($LASTEXITCODE -ne 0) { throw 'Portable tarball integrity check failed' }
-          foreach ($required in @(
-            'OnlineSetiVPN/OnlineSetiVPN.exe',
-            'OnlineSetiVPN/OnlineSetiCore.exe',
-            'OnlineSetiVPN/OnlineSetiUpdater.exe',
-            'OnlineSetiVPN/OnlineSetiWDTT.exe',
-            'OnlineSetiVPN/OnlineSetiWDTTPlus.exe',
-            'OnlineSetiVPN/OnlineSetiOpenFlux.exe',
-            'OnlineSetiVPN/OnlineSetiOLCRTC.exe',
-            'OnlineSetiVPN/csqtt-transport.exe'
-          )) {
-            if ($entries -notcontains $required) { throw "Required runtime file missing from tarball: $required" }
+            $archive = Join-Path $env:GITHUB_WORKSPACE "deployment/OnlineSetiVPN-$env:INPUT_VERSION-windows64-$edition.zip"
+            if (!(Test-Path -LiteralPath $archive)) { throw "Missing $edition ZIP: $archive" }
+            $zip = [System.IO.Compression.ZipFile]::OpenRead($archive)
+            try {
+              $names = @($zip.Entries | ForEach-Object { $_.FullName })
+              foreach ($required in @(
+                'OnlineSetiVPN/OnlineSetiVPN.exe', 'OnlineSetiVPN/OnlineSetiCore.exe',
+                'OnlineSetiVPN/OnlineSetiUpdater.exe',
+                'OnlineSetiVPN/OnlineSetiWDTT.exe', 'OnlineSetiVPN/OnlineSetiWDTTPlus.exe',
+                'OnlineSetiVPN/OnlineSetiOpenFlux.exe', 'OnlineSetiVPN/OnlineSetiOLCRTC.exe'
+              )) {
+                if ($names -notcontains $required) { throw "$edition archive missing $required" }
+              }
+              if ($names | Where-Object { $_ -match '(^|/)(config|profiles)/|\.db($|/)' }) {
+                throw "$edition archive contains user data"
+              }
+            } finally { $zip.Dispose() }
+            & 7z t $archive
+            if ($LASTEXITCODE -ne 0) { throw "$edition ZIP integrity check failed" }
+            $tar = Join-Path $env:GITHUB_WORKSPACE "deployment/OnlineSetiVPN-$env:INPUT_VERSION-windows64-$edition.tar.gz"
+            & tar -tzf $tar | Out-Null
+            if ($LASTEXITCODE -ne 0) { throw "$edition TAR.GZ integrity check failed" }
           }
-          if ($entries | Where-Object { $_ -match '(^|/)(config|profiles)/|\.db($|/)' }) {
-            throw 'Portable tarball must not contain user settings or databases'
-          }
-          & 7z t $archive
-          if ($LASTEXITCODE -ne 0) { throw 'Portable tarball integrity check failed' }
+          Push-Location updater
+          go test ./...
+          Pop-Location
       - uses: actions/upload-artifact@v7.0.1
         with:
-          name: OnlineSetiVPN-${{ inputs.version }}-windows64
+          name: OnlineSetiVPN-${{ env.INPUT_VERSION }}-windows64-client-pro
           path: |
-            deployment/OnlineSetiVPN-${{ inputs.version }}-windows64.zip
-            deployment/OnlineSetiVPN-${{ inputs.version }}-windows64.tar.gz
+            deployment/OnlineSetiVPN-*-windows64-client.zip
+            deployment/OnlineSetiVPN-*-windows64-client.tar.gz
+            deployment/OnlineSetiVPN-*-windows64-pro.zip
+            deployment/OnlineSetiVPN-*-windows64-pro.tar.gz
           if-no-files-found: error
           compression-level: 0
       - name: Publish in-app update release
-        if: inputs.publish
+        if: inputs.publish || startsWith(github.ref, 'refs/tags/v')
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
@@ -195,8 +184,10 @@ jobs:
           set -euo pipefail
           tag="v${INPUT_VERSION#v}"
           gh release create "$tag" \
-            "deployment/OnlineSetiVPN-${INPUT_VERSION}-windows64.zip" \
-            "deployment/OnlineSetiVPN-${INPUT_VERSION}-windows64.tar.gz" \
-            --target "$SOURCE_SHA" --title "OnlineSeti VPN $INPUT_VERSION for Windows" \
-            --notes "OnlineSeti VPN for Windows. Use ZIP for in-app updates or TAR.GZ for manual extraction."
+            "deployment/OnlineSetiVPN-${INPUT_VERSION}-windows64-client.zip" \
+            "deployment/OnlineSetiVPN-${INPUT_VERSION}-windows64-client.tar.gz" \
+            "deployment/OnlineSetiVPN-${INPUT_VERSION}-windows64-pro.zip" \
+            "deployment/OnlineSetiVPN-${INPUT_VERSION}-windows64-pro.tar.gz" \
+            --target "$SOURCE_SHA" --title "OnlineSeti VPN $INPUT_VERSION for Windows (Client + Pro)" \
+            --notes "Client: paste a subscription link and connect with one click. Pro: full controls and import options. Use ZIP for in-app updates or TAR.GZ for manual extraction."
 

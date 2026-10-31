@@ -7,7 +7,10 @@
 #include <QFileInfo>
 #include <QImageReader>
 #include <QInputDialog>
+#include <QLineEdit>
 #include <QMessageBox>
+#include <QMetaObject>
+#include <QPointer>
 #include <QRegularExpression>
 #include <QStringConverter>
 #include <QUrl>
@@ -280,8 +283,54 @@ void MainWindow::import_or_handle_deeplink(const QString &text) {
 }
 
 void MainWindow::import_text(const QString &text) {
-    const auto content = text.trimmed();
+    auto content = text.trimmed();
+#ifdef ONLINESETI_CLIENT_MODE
+    if (content.isEmpty()) {
+        bool ok = false;
+        content = QInputDialog::getText(this, tr("Add subscription"), tr("Paste the subscription link"),
+                                        QLineEdit::Normal, {}, &ok).trimmed();
+        if (!ok || content.isEmpty()) return;
+    }
+#endif
     if (content.startsWith("http://") || content.startsWith("https://")) {
+#ifdef ONLINESETI_CLIENT_MODE
+        const auto finish = [window = QPointer<MainWindow>(this), content] {
+            if (!window) return;
+            QMetaObject::invokeMethod(window.data(), [window, content] {
+                if (!window) return;
+                bool foundGroup = false;
+                for (const int id : Configs::dataManager->groupsRepo->GetGroupsTabOrder()) {
+                    const auto group = Configs::dataManager->groupsRepo->GetGroup(id);
+                    if (!group || group->url.trimmed() != content) continue;
+                    foundGroup = true;
+                    window->show_group(id);
+                    const auto profiles = group->Profiles();
+                    if (profiles.isEmpty()) {
+                        QMessageBox::warning(window, window->tr("Subscription"),
+                                             window->tr("No profiles were received. Check the subscription link and your connection."));
+                        return;
+                    }
+                    window->profile_start(profiles.first());
+                    return;
+                }
+                if (!foundGroup) {
+                    QMessageBox::warning(window, window->tr("Subscription"),
+                                         window->tr("The subscription could not be added. Check the link and try again."));
+                }
+            }, Qt::QueuedConnection);
+        };
+        int existingGroupId = -1;
+        for (const int id : Configs::dataManager->groupsRepo->GetGroupsTabOrder()) {
+            const auto group = Configs::dataManager->groupsRepo->GetGroup(id);
+            if (group && group->url.trimmed() == content) {
+                existingGroupId = id;
+                break;
+            }
+        }
+        if (existingGroupId >= 0) Subscription::updater()->RefreshGroup(existingGroupId, finish);
+        else Subscription::updater()->SubscribeUrl(content, finish);
+        return;
+#else
         const QStringList items{
             QObject::tr("Add profiles to this group"),
             QObject::tr("Create new subscription group"),
@@ -301,6 +350,7 @@ void MainWindow::import_text(const QString &text) {
             default:
                 break;
         }
+#endif
     }
     Subscription::updater()->ImportText(content);
 }

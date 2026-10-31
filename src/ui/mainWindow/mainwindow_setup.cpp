@@ -12,6 +12,10 @@
 #include "include/ui/mainWindow/TestRunner.h"
 
 #include <QMenu>
+#include <QShortcut>
+#include <QLineEdit>
+#include <QPlainTextEdit>
+#include <QTextEdit>
 
 #include "include/configs/sub/GroupUpdater.hpp"
 #include "include/configs/sub/RouteUpdater.hpp"
@@ -1293,6 +1297,22 @@ void MainWindow::setupOnlineSetiDashboard() {
     auto *openServers = new QPushButton(tr("Choose server  ›"), onlineSetiHome);
     openServers->setObjectName("onlineSetiSecondaryButton");
     homeHeader->addWidget(openServers);
+#ifdef ONLINESETI_CLIENT_MODE
+    auto *pasteSubscription = new QPushButton(tr("Paste subscription (Ctrl+V)"), onlineSetiHome);
+    pasteSubscription->setObjectName("onlineSetiPrimaryButton");
+    homeHeader->addWidget(pasteSubscription);
+    connect(pasteSubscription, &QPushButton::clicked, this, [this] {
+        import_or_handle_deeplink(QApplication::clipboard()->text());
+    });
+    auto *pasteSubscriptionShortcut = new QShortcut(QKeySequence::Paste, this);
+    pasteSubscriptionShortcut->setContext(Qt::ApplicationShortcut);
+    connect(pasteSubscriptionShortcut, &QShortcut::activated, this, [this] {
+        auto *focus = QApplication::focusWidget();
+        if (qobject_cast<QLineEdit *>(focus) || qobject_cast<QTextEdit *>(focus) ||
+            qobject_cast<QPlainTextEdit *>(focus)) return;
+        import_or_handle_deeplink(QApplication::clipboard()->text());
+    });
+#endif
     homeOuter->addLayout(homeHeader);
 
     auto *cards = new QGridLayout;
@@ -1717,6 +1737,12 @@ void MainWindow::setupOnlineSetiDashboard() {
         onlineSetiNavButtons.push_back(button);
         connect(button, &QPushButton::clicked, this, [this, i] { showOnlineSetiPage(i); });
     }
+#ifdef ONLINESETI_CLIENT_MODE
+    for (int i = 2; i < onlineSetiNavButtons.size(); ++i) onlineSetiNavButtons[i]->hide();
+    importProfile->hide();
+    manageGroups->hide();
+    routeCard->hide();
+#endif
     railLayout->addStretch();
     auto *support = new QLabel(tr("Subscription and support"), rail);
     support->setObjectName("onlineSetiRailNote");

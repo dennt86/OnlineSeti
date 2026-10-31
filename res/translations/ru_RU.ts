@@ -7699,6 +7699,10 @@ Name: %1</source>
     <message><source>More</source><translation>Ещё</translation></message>
     <message><source>VPN connection</source><translation>VPN-подключение</translation></message>
     <message><source>Choose server  ›</source><translation>Выбрать сервер  ›</translation></message>
+    <message><source>Paste subscription (Ctrl+V)</source><translation>Вставить подписку (Ctrl+V)</translation></message>
+    <message><source>Subscription</source><translation>Подписка</translation></message>
+    <message><source>No profiles were received. Check the subscription link and your connection.</source><translation>Не удалось получить профили. Проверьте ссылку на подписку и подключение к сети.</translation></message>
+    <message><source>The subscription could not be added. Check the link and try again.</source><translation>Не удалось добавить подписку. Проверьте ссылку и попробуйте ещё раз.</translation></message>
     <message><source>ACTIVE PROFILE</source><translation>АКТИВНЫЙ ПРОФИЛЬ</translation></message>
     <message><source>TRAFFIC</source><translation>ТРАФИК</translation></message>
     <message><source>Routing mode</source><translation>Режим маршрутизации</translation></message>

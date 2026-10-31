@@ -4,7 +4,6 @@
 #include "include/global/GuiUtils.hpp"
 #include "include/ui/group/GroupItem.h"
 #include "include/ui/group/dialog_edit_group.h"
-
 #include <QInputDialog>
 #include <QListWidgetItem>
 #include <QMessageBox>
