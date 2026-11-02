@@ -12,6 +12,7 @@ import app.qthrone.mobile.ui.MobileAlertDialogBuilder as MaterialAlertDialogBuil
 import app.qthrone.mobile.R
 import app.qthrone.mobile.databinding.LayoutRouteRemotePromptBinding
 import app.qthrone.mobile.group.SubscriptionClient
+import app.qthrone.mobile.group.SubscriptionUrl
 import app.qthrone.mobile.database.GroupRepo
 import app.qthrone.mobile.database.ProfileManager
 import app.qthrone.mobile.outbound.Outbound
@@ -24,6 +25,8 @@ import app.qthrone.mobile.ktx.runOnDefaultDispatcher
 import app.qthrone.mobile.outbound.link.Base64Strict
 import app.qthrone.mobile.ui.route.RouteImports
 import java.io.ByteArrayOutputStream
+import java.io.ByteArrayInputStream
+import java.io.InputStream
 import java.nio.charset.Charset
 import java.util.zip.ZipInputStream
 import com.king.zxing.util.CodeUtils
@@ -39,6 +42,12 @@ object SubscribeFlows {
     class SubscribeLink(val url: String, val name: String)
 
     private const val MAX_IMPORT_FILE_SIZE = 50L * 1024 * 1024
+    private const val MAX_ZIP_ENTRIES = 128
+    private const val MAX_ZIP_ENTRY_SIZE = 10L * 1024 * 1024
+    private const val MAX_ZIP_TOTAL_SIZE = 50L * 1024 * 1024
+    private const val MAX_QR_IMAGE_SIDE = 12_000
+    private const val MAX_QR_IMAGE_PIXELS = 32_000_000L
+    private const val MAX_QR_DECODE_PIXELS = 8_000_000L
 
     /** Text from the clipboard, a scan or a share: http(s) URL creates a subscription; links/documents go into the server list unless an explicit target is supplied. */
     fun importText(activity: FragmentActivity, text: String, gid: Long = -1L) {
@@ -144,10 +153,15 @@ object SubscribeFlows {
             val message = try {
                 val outbounds = mutableListOf<Outbound>()
                 ZipInputStream(app.contentResolver.openInputStream(uri)!!).use { zip ->
+                    var entryCount = 0
+                    var totalBytes = 0L
                     while (true) {
                         val entry = zip.nextEntry ?: break
+                        if (++entryCount > MAX_ZIP_ENTRIES) throw ImportFileException("В архиве слишком много файлов")
                         if (entry.isDirectory) continue
-                        outbounds.addAll(ProfileTextImport.parse(zip.bufferedReader().readText()))
+                        val bytes = readBoundedImport(zip, MAX_ZIP_ENTRY_SIZE, MAX_ZIP_TOTAL_SIZE - totalBytes)
+                        totalBytes += bytes.size
+                        outbounds.addAll(ProfileTextImport.parse(String(bytes, Charsets.UTF_8)))
                         zip.closeEntry()
                     }
                 }
@@ -175,7 +189,23 @@ object SubscribeFlows {
     private fun importQrImage(activity: FragmentActivity, uri: Uri, name: String, gid: Long) {
         runOnDefaultDispatcher {
             val text = try {
-                val bitmap = app.contentResolver.openInputStream(uri)!!.use { BitmapFactory.decodeStream(it) }
+                val encodedImage = app.contentResolver.openInputStream(uri)!!.use {
+                    readBoundedImport(it, MAX_IMPORT_FILE_SIZE, MAX_IMPORT_FILE_SIZE)
+                }
+                val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+                ByteArrayInputStream(encodedImage).use { BitmapFactory.decodeStream(it, null, bounds) }
+                val width = bounds.outWidth
+                val height = bounds.outHeight
+                val pixels = width.toLong() * height.toLong()
+                if (width <= 0 || height <= 0 || width > MAX_QR_IMAGE_SIDE || height > MAX_QR_IMAGE_SIDE || pixels > MAX_QR_IMAGE_PIXELS) {
+                    throw ImportFileException("Изображение слишком большое для чтения QR-кода")
+                }
+                val sample = BitmapFactory.Options().apply {
+                    var factor = 1
+                    while ((width.toLong() / factor) * (height.toLong() / factor) > MAX_QR_DECODE_PIXELS) factor *= 2
+                    inSampleSize = factor
+                }
+                val bitmap = ByteArrayInputStream(encodedImage).use { BitmapFactory.decodeStream(it, null, sample) }
                 bitmap?.let { CodeUtils.parseCodeResult(it)?.text }?.takeIf { it.isNotBlank() }
             } catch (e: Exception) {
                 Logs.w(e)
@@ -239,10 +269,15 @@ object SubscribeFlows {
     }
 
     private fun subscribe(activity: FragmentActivity, url: String, name: String, autoUpdate: Boolean) {
+        val secureUrl = SubscriptionUrl.toHttps(url)
+        if (!secureUrl.startsWith("https://", ignoreCase = true)) {
+            notify(activity, "Укажите корректную ссылку подписки HTTP или HTTPS")
+            return
+        }
         (activity as? MainActivity)?.displayFragmentWithId(R.id.nav_mobile_home)
         runOnDefaultDispatcher {
             try {
-                SubscriptionClient.subscribeUrl(url, name, autoUpdate)
+                SubscriptionClient.subscribeUrl(secureUrl, name, autoUpdate)
             } catch (e: Exception) {
                 Logs.w(e)
                 onMainDispatcher { notify(activity, e.readableMessage) }
@@ -305,6 +340,23 @@ object SubscribeFlows {
             out.toByteArray()
         }
         return decodeImportedText(bytes)
+    }
+
+    /** Reads an archive entry without allowing a compressed input to expand without a hard memory bound. */
+    internal fun readBoundedImport(input: InputStream, entryLimit: Long, remainingTotal: Long): ByteArray {
+        val limit = minOf(entryLimit, remainingTotal)
+        if (limit < 0) throw ImportFileException("Архив слишком большой")
+        val out = ByteArrayOutputStream(minOf(limit, 64 * 1024L).toInt())
+        val buffer = ByteArray(16 * 1024)
+        var total = 0L
+        while (true) {
+            val read = input.read(buffer)
+            if (read < 0) break
+            total += read
+            if (total > limit) throw ImportFileException("Файл в архиве превышает допустимый размер")
+            out.write(buffer, 0, read)
+        }
+        return out.toByteArray()
     }
 
     /** A BOM names the encoding (and is dropped); otherwise text with NULs or many control bytes is not a config. */

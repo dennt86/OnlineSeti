@@ -43,9 +43,14 @@ internal object SubscriptionRefresh {
     suspend fun refresh(gid: Long, showDiff: Boolean, notifyErrors: Boolean) {
         val group = GroupRepo.get(gid) ?: return
         if (group.archive) return
+        val secureUrl = SubscriptionUrl.toHttps(group.url)
+        if (secureUrl != group.url) {
+            group.url = secureUrl
+            GroupRepo.save(group)
+        }
         val options = group.subOptions
 
-        val fetched = SubscriptionFetch.fetch(group.url.trim(), group.name, RequestIdentity.resolve(group))
+        val fetched = SubscriptionFetch.fetch(secureUrl.trim(), group.name, RequestIdentity.resolve(group))
         if (fetched.error != null) {
             if (notifyErrors) SubscriptionQueue.error(gid, fetched.error)
             return

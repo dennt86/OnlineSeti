@@ -171,7 +171,7 @@ object SubscriptionQueue {
      */
     fun subscribeUrl(url: String, name: String, autoUpdate: Boolean): Long {
         val wrapped = ProviderLinks.subscription(url)
-        val content = wrapped?.data ?: url.trim()
+        val content = SubscriptionUrl.toHttps(wrapped?.data ?: url.trim())
         if (content.isEmpty()) return -1L
         if (OnlinesetiAutoSetup.owns(content)) {
             val existing = GroupRepo.all().firstOrNull { it.isSubscription && it.url == content }

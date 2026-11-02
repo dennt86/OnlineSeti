@@ -32,6 +32,7 @@ import app.qthrone.mobile.database.preference.OnPreferenceDataStoreChangeListene
 import app.qthrone.mobile.group.DeviceDetails
 import app.qthrone.mobile.group.RequestIdentity
 import app.qthrone.mobile.group.SubscriptionNameFilter
+import app.qthrone.mobile.group.SubscriptionUrl
 import app.qthrone.mobile.ktx.FixedLinearLayoutManager
 import app.qthrone.mobile.ktx.confirmAction
 import app.qthrone.mobile.ui.settings.DefaultSummaryProvider
@@ -360,7 +361,8 @@ class GroupSettingsActivity : ThemedActivity(R.layout.layout_config_settings), O
         }
         val result = withContext(Dispatchers.IO) {
             val group = if (editingId > 0) GroupRepo.get(editingId) ?: return@withContext SaveResult.GONE else ProxyGroup()
-            val url = DataStore.subscriptionLink.trim()
+            val enteredUrl = DataStore.subscriptionLink.trim()
+            val url = if (DataStore.groupType == TYPE_SUBSCRIPTION) SubscriptionUrl.toHttps(enteredUrl) else enteredUrl
             if (editingId > 0 && group.isSubscription && url.isEmpty()) return@withContext SaveResult.URL_REQUIRED
             val store = DataStore.profileCacheStore
             group.name = DataStore.groupName.trim()

@@ -118,6 +118,17 @@ class HttpGetResponse(@JvmField val data: ByteArray, private val headers: Header
 
 private const val MAX_REDIRECTS = 20
 
+private fun sameOrigin(first: okhttp3.HttpUrl, second: okhttp3.HttpUrl): Boolean =
+    first.scheme == second.scheme && first.host == second.host && first.port == second.port
+
+internal fun headersForRedirect(initial: okhttp3.HttpUrl, target: okhttp3.HttpUrl, headers: Headers): Headers =
+    if (sameOrigin(initial, target)) headers else headers.newBuilder()
+        .removeAll("x-hwid")
+        .removeAll("x-device-os")
+        .removeAll("x-ver-os")
+        .removeAll("x-device-model")
+        .build()
+
 /**
  * NetworkRequestHelper::HttpGet (HTTPRequestHelper.cpp:25-91): 10 s connect/inactivity timeouts, redirects followed
  * except from https to http, net_insecure, the user agent (options or user_agent2 / the app default), a body cap.
@@ -173,9 +184,13 @@ fun httpGet(url: String, options: HttpGetOptions = HttpGetOptions()): HttpGetRes
 
     try {
         var target = url.toHttpUrl()
+        val initialTarget = target
         var redirects = 0
         while (true) {
-            val request = Request.Builder().url(target).headers(requestHeaders).build()
+            // Device identity is only intended for the subscription endpoint the user entered.
+            // Do not disclose it when that endpoint redirects to a different origin.
+            val headersForTarget = headersForRedirect(initialTarget, target, requestHeaders)
+            val request = Request.Builder().url(target).headers(headersForTarget).build()
             val response = client.newCall(request).execute()
             if (response.isRedirect) {
                 val location = response.header("Location")?.let { target.resolve(it) }
