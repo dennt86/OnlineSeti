@@ -18,6 +18,7 @@ object Key {
     const val PROXY_APPS = "proxyApps"
     const val BYPASS_MODE = "bypassMode"
     const val INDIVIDUAL = "individual"
+    const val RU_APP_BYPASS_PRESET_INITIALIZED = "ruAppBypassPresetInitialized"
     const val METERED_NETWORK = "meteredNetwork"
 
     const val SHOW_DIRECT_SPEED = "showDirectSpeed"

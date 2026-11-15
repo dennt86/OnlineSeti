@@ -38,6 +38,7 @@ import app.qthrone.mobile.ktx.crossFadeFrom
 import app.qthrone.mobile.ktx.onMainDispatcher
 import app.qthrone.mobile.ktx.runOnDefaultDispatcher
 import app.qthrone.mobile.utils.PackageCache
+import app.qthrone.mobile.utils.RussianAppBypassPreset
 import app.qthrone.mobile.widget.applyListInsets
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -132,6 +133,7 @@ class AppManagerActivity : ThemedActivity() {
         suspend fun reload() {
             val cache = PackageCache.reload()
             if (!selectionLoaded) {
+                ensureRussianAppBypassPreset(cache)
                 initProxiedUids(cache)
                 selectionLoaded = true
             }
@@ -216,6 +218,24 @@ class AppManagerActivity : ThemedActivity() {
     private fun isProxiedApp(app: ProxiedApp) =
         if (app.byName) app.packageName in extraSelected else proxiedUids[app.uid]
 
+    /** Seed the first bypass list, but preserve any existing or deliberately cleared selection. */
+    private fun ensureRussianAppBypassPreset(cache: PackageCache.Snapshot) {
+        if (!DataStore.bypass || DataStore.ruAppBypassPresetInitialized) return
+
+        val currentSelection = DataStore.individual.lineSequence()
+            .map { it.trim() }
+            .filter { it.isNotEmpty() }
+            .toList()
+        val initialSelection = RussianAppBypassPreset.initialSelection(
+            existing = currentSelection,
+            initialized = DataStore.ruAppBypassPresetInitialized,
+            bypassMode = DataStore.bypass,
+            installedPackages = cache.installedApps.keys,
+        )
+        DataStore.individual = initialSelection.joinToString("\n")
+        DataStore.ruAppBypassPresetInitialized = true
+    }
+
     /** Selected listed apps, then the selected rows the list only knows by name. */
     private fun saveSelection() {
         val listed = apps.filter { !it.byName && isProxiedApp(it) }.map { it.packageName }
@@ -292,7 +312,17 @@ class AppManagerActivity : ThemedActivity() {
                 }
 
                 R.id.appProxyModeOn -> { DataStore.proxyApps = true; DataStore.bypass = false }
-                R.id.appProxyModeBypass -> { DataStore.proxyApps = true; DataStore.bypass = true }
+                R.id.appProxyModeBypass -> {
+                    DataStore.proxyApps = true
+                    DataStore.bypass = true
+                    val cache = PackageCache.snapshot()
+                    ensureRussianAppBypassPreset(cache)
+                    if (selectionLoaded) {
+                        initProxiedUids(cache)
+                        apps = sorted(apps)
+                        refilter()
+                    }
+                }
             }
             updateModeDescription()
         }
