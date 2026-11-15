@@ -1,5 +1,8 @@
 import unittest
+import io
+from unittest.mock import patch
 from release_tag import release_build_number, version_key
+from release_tag import fetch_release_asset_json
 
 
 class ReleaseCodeTest(unittest.TestCase):
@@ -23,6 +26,23 @@ class ReleaseCodeTest(unittest.TestCase):
         stable = version_key("0.1.0")
         self.assertLess(alpha, beta)
         self.assertLess(beta, stable)
+
+    def test_release_asset_uses_authenticated_api_download(self):
+        payload = b'{"versionCode":111999}'
+        response = io.BytesIO(payload)
+        response.__enter__ = lambda: response
+        response.__exit__ = lambda *_: None
+
+        with patch("release_tag.urllib.request.urlopen", return_value=response) as urlopen:
+            manifest = fetch_release_asset_json(
+                "https://api.github.com/repos/example/app/releases/assets/123",
+                "workflow-token",
+            )
+
+        request = urlopen.call_args.args[0]
+        self.assertEqual(manifest["versionCode"], 111999)
+        self.assertEqual(request.get_header("Authorization"), "Bearer workflow-token")
+        self.assertEqual(request.get_header("Accept"), "application/octet-stream")
 
 
 if __name__ == "__main__":
