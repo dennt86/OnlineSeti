@@ -53,6 +53,9 @@ runs:
         for abi in arm64-v8a armeabi-v7a x86_64; do
           bash scripts/build_carrier_clients.sh "$abi"
         done
+        # The carrier matrix has its own pinned sources and generated objects.
+        # Drop the cross-ABI Go build cache before building the much larger core AAR.
+        go clean -cache
     - name: Setup Java
       uses: actions/setup-java@v6
       with:

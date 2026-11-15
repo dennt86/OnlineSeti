@@ -5,6 +5,7 @@ ROOT=$(pwd)
 REF=$(sed -n 's/^THRONE_CORE_REF=//p' nb4a.properties | tr -d '\r[:space:]')
 [[ "$REF" =~ ^[0-9a-f]{40}$ ]]
 SOURCE=$(mktemp -d "${RUNNER_TEMP:?}/qthrone-carriers.XXXXXX")
+trap 'rm -rf "$SOURCE"' EXIT
 OUT="$ROOT/deployment/carriers/$ABI"
 mkdir -p "$OUT"
 # Prevent an old local build from leaking a removed, non-commercial transport into the APK.
