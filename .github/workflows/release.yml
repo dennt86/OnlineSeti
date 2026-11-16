@@ -74,20 +74,19 @@ jobs:
           client_apks=(app/build/outputs/apk/oss/client/*.apk)
           test "${#pro_apks[@]}" -eq 4
           test "${#client_apks[@]}" -eq 4
+          for apk in "${pro_apks[@]}"; do
+            ln -s "$GITHUB_WORKSPACE/$apk" "$stage/input-pro-$(basename "$apk")"
+          done
+          for apk in "${client_apks[@]}"; do
+            ln -s "$GITHUB_WORKSPACE/$apk" "$stage/input-client-$(basename "$apk")"
+          done
           cp app/build/outputs/apk/oss/release/output-metadata.json "$stage/input-pro-output-metadata.json"
           cp app/build/outputs/apk/oss/client/output-metadata.json "$stage/input-client-output-metadata.json"
-          sources=("${pro_apks[@]}" "${client_apks[@]}" "$stage"/input-*.json)
+          sources=("$stage"/input-*)
           if gh release view "$TAG" >/dev/null 2>&1; then
-            draft="$(gh release view "$TAG" --json isDraft --jq .isDraft)"
-            if [[ "$draft" != true ]]; then
-              echo "::error::Release $TAG already exists and is published; refusing to replace it."
-              exit 1
-            fi
             while IFS= read -r asset; do
-              case "$asset" in
-                input-*|OnlinesetiVPN-*.apk) gh release delete-asset "$TAG" "$asset" --yes ;;
-              esac
-            done < <(gh release view "$TAG" --json assets --jq '.assets[].name')
+              gh release delete-asset "$TAG" "$asset" --yes
+            done < <(gh release view "$TAG" --json assets --jq '.assets[].name | select(startswith("input-"))')
             gh release upload "$TAG" "${sources[@]}" --clobber
           else
             gh release create "$TAG" "${sources[@]}" --draft --target "$GITHUB_SHA" --title "$RELEASE_NAME" --notes-file RELEASE_NOTES.md
@@ -111,15 +110,13 @@ jobs:
           set -euo pipefail
           stage="$RUNNER_TEMP/release-source"
           mkdir -p "$stage/pro" "$stage/client"
-          gh release download "$TAG" --pattern 'OnlinesetiVPN-*.apk' --dir "$stage"
+          gh release download "$TAG" --pattern 'input-*.apk' --dir "$stage"
           gh release download "$TAG" --pattern 'input-*-output-metadata.json' --dir "$stage"
-          for apk in "$stage"/*.apk; do
-            name="${apk##*/}"
-            if [[ "$name" == *-client.apk ]]; then
-              cp "$apk" "$stage/client/$name"
-            else
-              cp "$apk" "$stage/pro/$name"
-            fi
+          for apk in "$stage"/input-pro-*.apk; do
+            cp "$apk" "$stage/pro/${apk##*/input-pro-}"
+          done
+          for apk in "$stage"/input-client-*.apk; do
+            cp "$apk" "$stage/client/${apk##*/input-client-}"
           done
           cp "$stage/input-pro-output-metadata.json" "$stage/pro/output-metadata.json"
           cp "$stage/input-client-output-metadata.json" "$stage/client/output-metadata.json"
