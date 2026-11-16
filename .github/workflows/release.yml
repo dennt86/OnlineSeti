@@ -18,9 +18,12 @@ permissions:
   contents: write
   actions: read
 jobs:
-  release:
-    name: APK
+  build:
+    name: Build APKs
     runs-on: ubuntu-latest
+    outputs:
+      tag: ${{ steps.version.outputs.tag }}
+      name: ${{ steps.version.outputs.name }}
     env:
       SIGNING_KEYSTORE_B64: ${{ secrets.SIGNING_KEYSTORE_B64 }}
       SIGNING_STORE_PASSWORD: ${{ secrets.SIGNING_STORE_PASSWORD }}
@@ -62,6 +65,42 @@ jobs:
           name: OnlineSetiVPN-release-test-reports
           path: app/build/reports/tests/
           if-no-files-found: ignore
+      - name: Upload signed APKs for packaging
+        uses: actions/upload-artifact@v7
+        with:
+          name: OnlineSetiVPN-release-apks
+          path: |
+            app/build/outputs/apk/oss/release/*.apk
+            app/build/outputs/apk/oss/release/output-metadata.json
+            app/build/outputs/apk/oss/client/*.apk
+            app/build/outputs/apk/oss/client/output-metadata.json
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 1
+
+  package:
+    name: Package and publish
+    needs: build
+    runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      TAG: ${{ needs.build.outputs.tag }}
+      RELEASE_NAME: ${{ needs.build.outputs.name }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+      - name: Download signed APKs
+        uses: actions/download-artifact@v7
+        with:
+          name: OnlineSetiVPN-release-apks
+          path: app/build/outputs/apk/oss
+      - name: Install pinned Android build tools
+        shell: bash
+        run: |
+          set -euo pipefail
+          SDKMANAGER="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
+          echo y | "$SDKMANAGER" --install 'build-tools;35.0.1'
       - name: Release assets
         timeout-minutes: 15
         run: |
@@ -80,26 +119,23 @@ jobs:
         if: ${{ github.event_name != 'push' && !inputs.publish }}
         uses: actions/upload-artifact@v7
         with:
-          name: OnlineSetiVPN-${{ steps.version.outputs.tag }}
+          name: OnlineSetiVPN-${{ needs.build.outputs.tag }}
           path: dist/final/
           if-no-files-found: error
           retention-days: 14
       - name: Publish release
         if: ${{ github.event_name == 'push' || inputs.publish }}
         env:
-          GH_TOKEN: ${{ github.token }}
-          GH_REPO: ${{ github.repository }}
-          TAG: ${{ steps.version.outputs.tag }}
-          RELEASE_NAME: ${{ steps.version.outputs.name }}
+          PUBLISH_TAG: ${{ needs.build.outputs.tag }}
         run: |
           set -euo pipefail
-          if [[ "$TAG" == *-beta.* || "$TAG" == *-rc.* ]]; then
-            gh release create "$TAG" dist/final/* --target "$GITHUB_SHA" --title "$RELEASE_NAME" --prerelease --latest=false --notes-file RELEASE_NOTES.md || {
+          if [[ "$PUBLISH_TAG" == *-beta.* || "$PUBLISH_TAG" == *-rc.* ]]; then
+            gh release create "$PUBLISH_TAG" dist/final/* --target "$GITHUB_SHA" --title "$RELEASE_NAME" --prerelease --latest=false --notes-file RELEASE_NOTES.md || {
               echo "::error::Could not publish the GitHub release. Configure repository secret RELEASE_GH_TOKEN with a token that has Contents: write, then rerun this workflow."
               exit 1
             }
           else
-            gh release create "$TAG" dist/final/* --target "$GITHUB_SHA" --title "$RELEASE_NAME" --latest --notes-file RELEASE_NOTES.md || {
+            gh release create "$PUBLISH_TAG" dist/final/* --target "$GITHUB_SHA" --title "$RELEASE_NAME" --latest --notes-file RELEASE_NOTES.md || {
               echo "::error::Could not publish the GitHub release. Configure repository secret RELEASE_GH_TOKEN with a token that has Contents: write, then rerun this workflow."
               exit 1
             }
