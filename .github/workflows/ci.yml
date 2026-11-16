@@ -35,6 +35,7 @@ jobs:
             app/build/outputs/apk/oss/debug/*-armeabi-v7a-debug.apk
             app/build/outputs/apk/oss/debug/*-x86_64-debug.apk
           if-no-files-found: error
+          retention-days: 2
       - name: Upload client APK
         uses: actions/upload-artifact@v7
         with:
@@ -42,6 +43,7 @@ jobs:
           # Unsigned CI variants add an -unsigned suffix; all outputs in this variant folder are Client APKs.
           path: app/build/outputs/apk/oss/client/*.apk
           if-no-files-found: error
+          retention-days: 2
       - name: Upload test reports
         if: always()
         uses: actions/upload-artifact@v7
@@ -49,9 +51,11 @@ jobs:
           name: OnlineSetiVPN-test-reports
           path: app/build/reports/tests/
           if-no-files-found: ignore
+          retention-days: 3
       - name: Upload regression test APK
         uses: actions/upload-artifact@v7
         with:
           name: OnlineSetiVPN-security-tests
           path: app/build/outputs/apk/androidTest/oss/debug/*.apk
           if-no-files-found: error
+          retention-days: 2
