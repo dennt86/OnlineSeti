@@ -58,6 +58,7 @@ jobs:
       - name: Verify release SSH classes
         run: python3 buildScript/check_release_ssh.py app/build/outputs/apk/oss/release
       - name: Stage signed APKs in a draft release
+        timeout-minutes: 20
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
@@ -68,17 +69,14 @@ jobs:
           set -euo pipefail
           stage="$RUNNER_TEMP/release-source"
           mkdir -p "$stage"
-          for apk in app/build/outputs/apk/oss/release/*.apk; do
-            cp "$apk" "$stage/input-pro-$(basename "$apk")"
-          done
-          for apk in app/build/outputs/apk/oss/client/*.apk; do
-            cp "$apk" "$stage/input-client-$(basename "$apk")"
-          done
+          shopt -s nullglob
+          pro_apks=(app/build/outputs/apk/oss/release/*.apk)
+          client_apks=(app/build/outputs/apk/oss/client/*.apk)
+          test "${#pro_apks[@]}" -eq 4
+          test "${#client_apks[@]}" -eq 4
           cp app/build/outputs/apk/oss/release/output-metadata.json "$stage/input-pro-output-metadata.json"
           cp app/build/outputs/apk/oss/client/output-metadata.json "$stage/input-client-output-metadata.json"
-          shopt -s nullglob
-          sources=("$stage"/*)
-          test "${#sources[@]}" -gt 2
+          sources=("${pro_apks[@]}" "${client_apks[@]}" "$stage"/input-*.json)
           if gh release view "$TAG" >/dev/null 2>&1; then
             draft="$(gh release view "$TAG" --json isDraft --jq .isDraft)"
             if [[ "$draft" != true ]]; then
@@ -86,8 +84,10 @@ jobs:
               exit 1
             fi
             while IFS= read -r asset; do
-              gh release delete-asset "$TAG" "$asset" --yes
-            done < <(gh release view "$TAG" --json assets --jq '.assets[].name | select(startswith("input-"))')
+              case "$asset" in
+                input-*|OnlinesetiVPN-*.apk) gh release delete-asset "$TAG" "$asset" --yes ;;
+              esac
+            done < <(gh release view "$TAG" --json assets --jq '.assets[].name')
             gh release upload "$TAG" "${sources[@]}" --clobber
           else
             gh release create "$TAG" "${sources[@]}" --draft --target "$GITHUB_SHA" --title "$RELEASE_NAME" --notes-file RELEASE_NOTES.md
@@ -111,12 +111,15 @@ jobs:
           set -euo pipefail
           stage="$RUNNER_TEMP/release-source"
           mkdir -p "$stage/pro" "$stage/client"
-          gh release download "$TAG" --pattern 'input-*' --dir "$stage"
-          for apk in "$stage"/input-pro-*.apk; do
-            cp "$apk" "$stage/pro/${apk##*/input-pro-}"
-          done
-          for apk in "$stage"/input-client-*.apk; do
-            cp "$apk" "$stage/client/${apk##*/input-client-}"
+          gh release download "$TAG" --pattern 'OnlinesetiVPN-*.apk' --dir "$stage"
+          gh release download "$TAG" --pattern 'input-*-output-metadata.json' --dir "$stage"
+          for apk in "$stage"/*.apk; do
+            name="${apk##*/}"
+            if [[ "$name" == *-client.apk ]]; then
+              cp "$apk" "$stage/client/$name"
+            else
+              cp "$apk" "$stage/pro/$name"
+            fi
           done
           cp "$stage/input-pro-output-metadata.json" "$stage/pro/output-metadata.json"
           cp "$stage/input-client-output-metadata.json" "$stage/client/output-metadata.json"
@@ -144,6 +147,7 @@ jobs:
           cp dist/client/SHA256SUMS dist/final/SHA256SUMS-client.txt
           cp app/build/outputs/apk/oss/client/OnlinesetiVPN-*-arm64-v8a-client.apk dist/final/OnlineSetiVPN-client.apk
       - name: Upload final assets and remove staging APKs
+        timeout-minutes: 20
         env:
           PUBLISH_TAG: ${{ needs.build.outputs.tag }}
         run: |
@@ -151,7 +155,7 @@ jobs:
           gh release upload "$PUBLISH_TAG" dist/final/* --clobber
           while IFS= read -r asset; do
             gh release delete-asset "$PUBLISH_TAG" "$asset" --yes
-          done < <(gh release view "$PUBLISH_TAG" --json assets --jq '.assets[].name | select(startswith("input-"))')
+          done < <(gh release view "$PUBLISH_TAG" --json assets --jq '.assets[].name | select(startswith("input-") and endswith("-output-metadata.json"))')
 
       - name: Publish release
         if: ${{ github.event_name == 'push' || inputs.publish }}
