@@ -56,6 +56,7 @@ jobs:
         run: python3 buildScript/check_release_ssh.py app/build/outputs/apk/oss/release
       - name: Upload test reports
         if: always()
+        continue-on-error: true
         uses: actions/upload-artifact@v7
         with:
           name: OnlineSetiVPN-release-test-reports
