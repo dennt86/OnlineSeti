@@ -19,6 +19,7 @@ from pathlib import Path
 
 ABIS = ["arm64-v8a", "armeabi-v7a", "x86_64"]
 ROOT = Path(__file__).resolve().parent.parent
+TOOL_TIMEOUT_SECONDS = 180
 
 
 def fail(message):
@@ -46,7 +47,10 @@ def build_tool(name):
 
 
 def run(*args, merge_stderr=False):
-    result = subprocess.run(args, capture_output=True, text=True)
+    try:
+        result = subprocess.run(args, capture_output=True, text=True, timeout=TOOL_TIMEOUT_SECONDS)
+    except subprocess.TimeoutExpired:
+        fail(f"{' '.join(args[:3])} ... timed out after {TOOL_TIMEOUT_SECONDS}s")
     if result.returncode != 0:
         fail(f"{' '.join(args[:3])} ... failed: {result.stderr.strip() or result.stdout.strip()}")
     return result.stdout + result.stderr if merge_stderr else result.stdout
@@ -60,6 +64,7 @@ def core_ref():
 
 
 def signer_sha256(apksigner, apk):
+    print(f"Verifying APK signature: {apk.name}", flush=True)
     out = run(apksigner, "verify", "--print-certs", str(apk), merge_stderr=True)
     # "Signer #1 …" or, with a v3.1 rotation target, "Signer (minSdkVersion=…) …"; source stamps are not signers.
     digests = {d.lower() for d in re.findall(r"^Signer\b.*? certificate SHA-256 digest: ([0-9a-fA-F]{64})\s*$", out, re.M)}
@@ -70,6 +75,7 @@ def signer_sha256(apksigner, apk):
 
 
 def badging(aapt2, apk):
+    print(f"Reading APK metadata: {apk.name}", flush=True)
     out = run(aapt2, "dump", "badging", str(apk))
     package = re.search(r"^package: name='([^']+)' versionCode='(\d+)' versionName='([^']*)'", out, re.M)
     min_sdk = re.search(r"^(?:minSdkVersion|sdkVersion):'(\d+)'", out, re.M)
@@ -121,6 +127,7 @@ def main():
         if not apk.exists():
             fail(f"{apk} is missing")
 
+        print(f"Processing {abi} APK ({apk.stat().st_size} bytes)", flush=True)
         info = badging(aapt2, apk)
         signer = signer_sha256(apksigner, apk)
         if info["versionCode"] != element["versionCode"] or info["versionName"] != element["versionName"]:
@@ -145,8 +152,10 @@ def main():
         elif manifest != common:
             fail(f"{apk.name} differs from the other APKs: {common} != {manifest}")
 
+        print(f"Copying verified APK: {apk.name}", flush=True)
         shutil.copy2(apk, dist / apk.name)
         assets[abi] = {"name": apk.name, "size": apk.stat().st_size, "sha256": sha256(apk)}
+        print(f"SHA-256 calculated: {apk.name}", flush=True)
 
     (dist / "SHA256SUMS").write_text("".join(f"{a['sha256']}  {a['name']}\n" for a in assets.values()), newline="\n")
     # onlineseti-update.json is the in-app updater manifest; only the stable channel publishes the Releases the

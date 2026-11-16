@@ -63,6 +63,7 @@ jobs:
           path: app/build/reports/tests/
           if-no-files-found: ignore
       - name: Release assets
+        timeout-minutes: 15
         run: |
           set -euo pipefail
           python3 buildScript/release_assets.py app/build/outputs/apk/oss/release dist/pro stable
