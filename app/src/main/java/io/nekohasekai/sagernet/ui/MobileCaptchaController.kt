@@ -53,11 +53,7 @@ class MobileCaptchaController(private val host: FragmentActivity): AutoCloseable
         }
     }
     private val lifecycleObserver=androidx.lifecycle.LifecycleEventObserver { _,event ->
-        if(event==androidx.lifecycle.Lifecycle.Event.ON_RESUME) host.lifecycleScope.launch {
-            val pending=withContext(Dispatchers.IO) { app.qthrone.mobile.bg.carrier.CarrierUiRequests.pending() }
-            if(pending!=null && host.lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.RESUMED))
-                receiver.onReceive(host,pending)
-        }
+        if(event==androidx.lifecycle.Lifecycle.Event.ON_RESUME) host.window.decorView.post { resumePending() }
     }
     init {
         val filter=IntentFilter(host.packageName+".CAPTCHA_REQUEST").apply { addAction(host.packageName+".CAPTCHA_CLOSE") }
@@ -65,6 +61,15 @@ class MobileCaptchaController(private val host: FragmentActivity): AutoCloseable
         host.lifecycle.addObserver(lifecycleObserver)
     }
     private fun allowed(value: String)=CaptchaAddressPolicy.allowed(value)
+    /** Replays a request after the host has finished returning to the foreground. */
+    fun resumePending() {
+        if(host.isFinishing || !host.lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.RESUMED)) return
+        host.lifecycleScope.launch {
+            val pending=withContext(Dispatchers.IO) { app.qthrone.mobile.bg.carrier.CarrierUiRequests.pending() }
+            if(pending!=null && !host.isFinishing && host.lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.RESUMED))
+                receiver.onReceive(host,pending)
+        }
+    }
     private fun reply(id: String,result: String) {
         host.sendBroadcast(Intent(host.packageName+".CAPTCHA_RESULT").setPackage(host.packageName).putExtra("id",id).putExtra("result",result),host.packageName+".SERVICE")
     }

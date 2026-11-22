@@ -1778,6 +1778,10 @@
     <string name="provider_routing_block_ips">Блокируемые IP</string>
     <string name="qmobile_vk_authorizing">Авторизация VK…</string>
     <string name="qmobile_vk_captcha">Подтверждение VK…</string>
+    <string name="qmobile_emergency_route_enable">Всё через VPN</string>
+    <string name="qmobile_emergency_route_disable">Вернуть обычную маршрутизацию</string>
+    <string name="qmobile_emergency_route_on">Весь трафик направлен через VPN</string>
+    <string name="qmobile_emergency_route_off">Обычная маршрутизация восстановлена</string>
     <string name="qmobile_vk_waiting">Ожидание VK…</string>
     <string name="qmobile_reconnecting">Переподключение…</string>
     <string name="wdttplus_mobile_network_required">WDTT Plus работает только через мобильную сеть. Отключите Wi-Fi или выберите другой сервер.</string>

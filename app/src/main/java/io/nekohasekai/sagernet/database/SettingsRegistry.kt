@@ -179,6 +179,7 @@ object SettingsRegistry {
 
     // ------------------------------------------------------------------------------------------------ routing
 
+    @JvmField val EMERGENCY_ROUTE_ALL = bool("emergency_route_all", false)
     @JvmField val CURRENT_ROUTE_ID = long("current_route_id", 1L) { it > 0 }
     @JvmField val OUTBOUND_DOMAIN_STRATEGY = oneOf("outbound_domain_strategy", "", DOMAIN_STRATEGIES)
     @JvmField val DOMAIN_STRATEGY = oneOf("domain_strategy", "", DOMAIN_STRATEGIES)

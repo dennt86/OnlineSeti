@@ -21,6 +21,7 @@ import app.qthrone.mobile.bg.test.TestSpec
 import app.qthrone.mobile.ui.test.TestSessionClient
 import androidx.room.InvalidationTracker
 import app.qthrone.mobile.R
+import app.qthrone.mobile.BuildConfig
 import app.qthrone.mobile.TrafficFormat
 import app.qthrone.mobile.SagerNet
 import app.qthrone.mobile.database.*
@@ -63,6 +64,7 @@ class MobileHomeFragment : ToolbarFragment() {
     private var autoSelectorCard: View? = null
     private var autoSelectorServer: TextView? = null
     private var autoSelectorDetail: TextView? = null
+    private var emergencyRouteButton: TextView? = null
     private var geoBanner: LinearLayout? = null
     private var geoStatus: TextView? = null
     private var geoProgress: ProgressBar? = null
@@ -263,6 +265,7 @@ class MobileHomeFragment : ToolbarFragment() {
         if(!currentTestArmed) currentPing=null
         openSwipe=null; renderedStructure=null
         autoSelectorCard=null; autoSelectorServer=null; autoSelectorDetail=null
+        emergencyRouteButton=null
         serverScrollView=null; serverRows=null; chromeKey=null; subscriptionTop=null
         groupViews.clear(); refreshButtons.clear(); latencyViews.clear(); profileRows.clear()
         super.onDestroyView()
@@ -409,6 +412,27 @@ class MobileHomeFragment : ToolbarFragment() {
                 autoCard.visibility = View.GONE
                 column.addView(autoCard, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(8) })
                 updateAutoSelectorCard(AutoSelectorClient.status.value)
+                if (!serversOnly && BuildConfig.BUILD_TYPE != "client") {
+                    emergencyRouteButton = text("", 15f).apply {
+                        gravity = Gravity.CENTER
+                        setTypeface(null, Typeface.BOLD)
+                        minHeight = dp(52)
+                        background = GradientDrawable().apply {
+                            cornerRadius = dp(14).toFloat()
+                            setColor(surface)
+                            setStroke(dp(1), Color.rgb(255, 170, 70))
+                        }
+                        setOnClickListener {
+                            val enabled = !DataStore.emergencyRouteAll
+                            DataStore.emergencyRouteAll = enabled
+                            if (DataStore.serviceState.started) SagerNet.reloadService()
+                            updateState()
+                            Toast.makeText(requireContext(), getString(if (enabled) R.string.qmobile_emergency_route_on else R.string.qmobile_emergency_route_off), Toast.LENGTH_SHORT).show()
+                        }
+                        MobileFeedback.apply(this)
+                    }
+                    column.addView(emergencyRouteButton, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(10) })
+                } else emergencyRouteButton = null
                 updateState()
                 val imports = LinearLayout(requireContext())
                 fun importButton(label: String, icon: Int, callback: () -> Unit) = LinearLayout(requireContext()).apply {
@@ -704,6 +728,12 @@ class MobileHomeFragment : ToolbarFragment() {
     fun updateState() {
         if(!isAdded || !isResumed || isHidden || power==null) return
         updateAutoSelectorCard(AutoSelectorClient.status.value)
+        emergencyRouteButton?.apply {
+            text = getString(if (DataStore.emergencyRouteAll) R.string.qmobile_emergency_route_disable else R.string.qmobile_emergency_route_enable)
+            setTextColor(if (DataStore.emergencyRouteAll) Color.rgb(255, 190, 110) else MobilePalette.text)
+            isEnabled = DataStore.serviceState != app.qthrone.mobile.bg.BaseService.State.Stopping
+            alpha = if (isEnabled) 1f else .55f
+        }
         if(renderedSelectedProxy != DataStore.selectedProxy) {
             renderedSelectedProxy=DataStore.selectedProxy
             profileRows.forEach { (id, row) -> row.background=tile(id==renderedSelectedProxy); MobileFeedback.apply(row) }

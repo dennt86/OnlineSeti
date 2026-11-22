@@ -206,6 +206,7 @@ object DataStore : OnPreferenceDataStoreChangeListener {
     var enableTunRouting by SettingsRegistry.ENABLE_TUN_ROUTING
 
     // routing
+    var emergencyRouteAll by SettingsRegistry.EMERGENCY_ROUTE_ALL
     var currentRouteId by SettingsRegistry.CURRENT_ROUTE_ID
     var outboundDomainStrategy by SettingsRegistry.OUTBOUND_DOMAIN_STRATEGY
     var domainStrategy by SettingsRegistry.DOMAIN_STRATEGY

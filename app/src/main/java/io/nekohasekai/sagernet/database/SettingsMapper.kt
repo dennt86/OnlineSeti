@@ -34,7 +34,7 @@ object SettingsMapper {
      * groups of auto-selectors and, in :bg, the core's member check.
      */
     fun routingInput(profile: app.qthrone.mobile.route.RouteProfile = RouteManager.current()): RoutingInput = RoutingInput(
-        profile,
+        EmergencyRoutePolicy.profile(profile, DataStore.emergencyRouteAll),
         RouteManager.catalog(),
         selectorStore(),
         if (SagerNet.application.isBgProcess) CoreMemberCheck else null,
@@ -75,10 +75,10 @@ object SettingsMapper {
             tunIPv4Cidr = DataStore.vpnTunIpv4Cidr,
             tunIPv6Cidr = DataStore.vpnTunIpv6Cidr,
             ipv6Enabled = DataStore.vpnIpv6,
-            bypassLan = !DataStore.disablePrivateRangeBypass,
+            bypassLan = EmergencyRoutePolicy.bypassLan(DataStore.emergencyRouteAll, !DataStore.disablePrivateRangeBypass),
             lanSharingEnabled = DataStore.lanSharingEnabled,
             privateRanges = DataStore.vpnPrivateRanges,
-            perAppEnabled = DataStore.proxyApps,
+            perAppEnabled = EmergencyRoutePolicy.applyPerAppFilter(DataStore.emergencyRouteAll, DataStore.proxyApps),
             perAppBypass = DataStore.bypass,
             perAppPackages = GeneratorSettings.splitLines(DataStore.individual),
             httpProxyEnabled = DataStore.appendHttpProxy,

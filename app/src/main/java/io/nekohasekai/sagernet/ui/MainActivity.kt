@@ -213,6 +213,7 @@ class MainActivity : ThemedActivity(),
 
     override fun onPostResume() {
         super.onPostResume()
+        captchaController?.resumePending()
         val restoredFragment =
             supportFragmentManager.findFragmentById(R.id.fragment_holder) as? ToolbarFragment
         if (restoredFragment != null && restoredFragment !== currentMainFragment) {
@@ -247,6 +248,10 @@ class MainActivity : ThemedActivity(),
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
+
+        if (intent.getBooleanExtra(app.qthrone.mobile.bg.carrier.CarrierUiRequests.EXTRA_OPEN_PENDING_CAPTCHA, false)) {
+            window.decorView.post { captchaController?.resumePending() }
+        }
 
         if (intent.getBooleanExtra(PlatformNotifications.EXTRA_WIFI_PERMISSION, false)) {
             wifiFlow.run()

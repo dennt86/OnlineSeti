@@ -1898,6 +1898,10 @@
     <string name="provider_routing_proxy_ips">Proxied IPs</string>
     <string name="provider_routing_block_sites">Blocked domains</string>
     <string name="provider_routing_block_ips">Blocked IPs</string>
+    <string name="qmobile_emergency_route_enable">Route everything through VPN</string>
+    <string name="qmobile_emergency_route_disable">Restore normal routing</string>
+    <string name="qmobile_emergency_route_on">All traffic is routed through VPN</string>
+    <string name="qmobile_emergency_route_off">Normal routing restored</string>
     <string name="qmobile_vk_authorizing">VK authorization…</string>
     <string name="qmobile_vk_captcha">VK confirmation…</string>
     <string name="qmobile_vk_waiting">Waiting for VK…</string>

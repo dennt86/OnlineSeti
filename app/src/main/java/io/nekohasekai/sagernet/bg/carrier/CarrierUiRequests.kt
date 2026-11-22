@@ -14,6 +14,7 @@ import org.json.JSONObject
 /** Replay a private pending interaction when the app was closed during a reconnect. */
 internal object CarrierUiRequests {
     private const val notificationId=9304
+    const val EXTRA_OPEN_PENDING_CAPTCHA="app.qthrone.mobile.OPEN_PENDING_CAPTCHA"
     private fun file()=AtomicFile(File(app.noBackupFilesDir,"carrier-ui-request"))
     @Synchronized private fun <T> locked(block: () -> T): T =
         RandomAccessFile(File(app.noBackupFilesDir,"carrier-ui-request.lock"),"rw").use { access ->
@@ -55,6 +56,7 @@ internal object CarrierUiRequests {
                 android.app.NotificationChannel(channel,"Подтверждение VK",android.app.NotificationManager.IMPORTANCE_DEFAULT))
             val intent=Intent(app,MainActivity::class.java)
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
+                .putExtra(EXTRA_OPEN_PENDING_CAPTCHA,true)
             val click=android.app.PendingIntent.getActivity(app,notificationId,intent,
                 android.app.PendingIntent.FLAG_UPDATE_CURRENT or android.app.PendingIntent.FLAG_IMMUTABLE)
             manager.notify(notificationId,NotificationCompat.Builder(app,channel).setSmallIcon(R.drawable.ic_mobile_vk)
