@@ -22,6 +22,24 @@ inputs:
 runs:
   using: composite
   steps:
+    - name: Reclaim unused hosted runner disk space
+      shell: bash
+      run: |
+        set -euo pipefail
+        echo "Disk space before Android build cleanup:"
+        df -h /
+        # This build does not use .NET, Haskell, PowerShell, Chromium, CodeQL, or Android emulators.
+        sudo rm -rf /usr/share/dotnet /opt/ghc /usr/local/share/powershell /usr/local/share/chromium /opt/hostedtoolcache/CodeQL
+        sudo rm -rf "$ANDROID_HOME/system-images" "$ANDROID_HOME/emulator"
+        if [ -d "$ANDROID_HOME/ndk" ]; then
+          find "$ANDROID_HOME/ndk" -mindepth 1 -maxdepth 1 ! -name '28.2.13676358' -exec sudo rm -rf -- {} +
+        fi
+        if command -v docker >/dev/null 2>&1; then
+          sudo docker image prune --all --force
+        fi
+        sudo apt-get clean
+        echo "Disk space after Android build cleanup:"
+        df -h /
     - name: Setup Go for native transports
       uses: actions/setup-go@v7
       with:
