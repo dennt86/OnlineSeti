@@ -13,13 +13,16 @@ import android.view.ViewGroup
 import android.widget.FrameLayout
 import android.widget.ImageView
 import android.widget.LinearLayout
+import android.widget.ProgressBar
 import android.widget.ScrollView
 import android.widget.TextView
+import android.widget.Toast
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.lifecycle.lifecycleScope
 import app.qthrone.mobile.BuildConfig
 import app.qthrone.mobile.R
+import app.qthrone.mobile.SagerNet
 import app.qthrone.mobile.bg.BaseService
 import app.qthrone.mobile.bg.autoselector.AutoSelectorClient
 import app.qthrone.mobile.bg.autoselector.AutoSelectorStatus
@@ -36,6 +39,8 @@ class MobileDashboardFragment : ToolbarFragment() {
     private var statePill: TextView? = null
     private var stateDot: View? = null
     private var powerIcon: ImageView? = null
+    private var powerProgress: ProgressBar? = null
+    private var powerFrame: FrameLayout? = null
     private var powerCaption: TextView? = null
     private var elapsed: TextView? = null
     private var selectedServer: TextView? = null
@@ -46,6 +51,7 @@ class MobileDashboardFragment : ToolbarFragment() {
     private var routingValue: TextView? = null
     private var appRoutingValue: TextView? = null
     private var appRoutingCard: View? = null
+    private var emergencyRouteButton: TextView? = null
     private var lastStatus: AutoSelectorStatus = AutoSelectorStatus.IDLE
     private var profileRefreshKey = Long.MIN_VALUE
 
@@ -119,19 +125,36 @@ class MobileDashboardFragment : ToolbarFragment() {
             setPadding(dp(18), dp(15), dp(18), dp(15))
             background = connectSurface()
         }
-        val powerFrame = FrameLayout(context).apply {
+        val powerControl = FrameLayout(context).apply {
             background = powerRing()
             isClickable = true; isFocusable = true
-            setOnClickListener { (requireActivity() as MainActivity).toggleService() }
+            setOnClickListener {
+                animate().cancel()
+                scaleX = 1f; scaleY = 1f
+                animate().scaleX(.94f).scaleY(.94f).setDuration(85).withEndAction {
+                    animate().scaleX(1f).scaleY(1f).setDuration(150).start()
+                }.start()
+                MobileFeedback.apply(this)
+                (requireActivity() as MainActivity).toggleService()
+            }
             contentDescription = "Переключить VPN"
         }
+        powerFrame = powerControl
         powerIcon = ImageView(context).apply {
             setImageResource(R.drawable.ic_mobile_power)
             imageTintList = android.content.res.ColorStateList.valueOf(MobilePalette.accent(context))
             importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
         }
-        powerFrame.addView(powerIcon, FrameLayout.LayoutParams(dp(44), dp(44), Gravity.CENTER))
-        connectCard.addView(powerFrame, LinearLayout.LayoutParams(dp(104), dp(104)).apply { bottomMargin = dp(10) })
+        powerControl.addView(powerIcon, FrameLayout.LayoutParams(dp(44), dp(44), Gravity.CENTER))
+        powerProgress = ProgressBar(context).apply {
+            isIndeterminate = true
+            indeterminateTintList = android.content.res.ColorStateList.valueOf(MobilePalette.accent(context))
+            visibility = View.GONE
+            importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+        }
+        powerControl.addView(powerProgress, FrameLayout.LayoutParams(dp(42), dp(42), Gravity.CENTER))
+        MobileFeedback.apply(powerControl, circle = true)
+        connectCard.addView(powerControl, LinearLayout.LayoutParams(dp(104), dp(104)).apply { bottomMargin = dp(10) })
         powerCaption = TextView(context).apply {
             text = "Нажмите, чтобы подключиться"; textSize = 16f; gravity = Gravity.CENTER
             setTextColor(MobilePalette.text); setTypeface(typeface, Typeface.BOLD)
@@ -190,6 +213,26 @@ class MobileDashboardFragment : ToolbarFragment() {
         })
         connection.addView(footer)
         column.addView(connection, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(12) })
+
+        if (BuildConfig.BUILD_TYPE != "client") {
+            emergencyRouteButton = TextView(context).apply {
+                gravity = Gravity.CENTER
+                textSize = 14f
+                setTypeface(typeface, Typeface.BOLD)
+                minHeight = dp(48)
+                background = roundedOutline(14).also { it.setStroke(dp(1), Color.rgb(255, 170, 70)) }
+                setOnClickListener {
+                    val enabled = !DataStore.emergencyRouteAll
+                    DataStore.emergencyRouteAll = enabled
+                    if (DataStore.serviceState.started) SagerNet.reloadService()
+                    updateEmergencyRouteButton()
+                    Toast.makeText(context, getString(if (enabled) R.string.qmobile_emergency_route_on else R.string.qmobile_emergency_route_off), Toast.LENGTH_SHORT).show()
+                }
+                MobileFeedback.apply(this)
+            }
+            column.addView(emergencyRouteButton, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(12) })
+            updateEmergencyRouteButton()
+        }
 
         if (BuildConfig.BUILD_TYPE != "client") {
             val quick = LinearLayout(context).apply { orientation = LinearLayout.HORIZONTAL }
@@ -270,8 +313,31 @@ class MobileDashboardFragment : ToolbarFragment() {
             "Защита включена · ${formatElapsed((SystemClock.elapsedRealtime() - DataStore.mobileConnectedAt).coerceAtLeast(0) / 1000)}"
         } else ""
         powerIcon?.imageTintList = android.content.res.ColorStateList.valueOf(if (connected) MobilePalette.accent(requireContext()) else MobilePalette.muted)
+        val transitioning = state == BaseService.State.Connecting || state == BaseService.State.Stopping
+        powerProgress?.visibility = if (transitioning) View.VISIBLE else View.GONE
+        powerIcon?.visibility = if (transitioning) View.INVISIBLE else View.VISIBLE
+        powerFrame?.let {
+            it.background = powerRing(transitioning)
+            MobileFeedback.apply(it, circle = true)
+        }
+        powerFrame?.contentDescription = when (state) {
+            BaseService.State.Connected -> "Отключить VPN"
+            BaseService.State.Connecting -> "Подключение VPN"
+            BaseService.State.Stopping -> "Отключение VPN"
+            else -> "Подключить VPN"
+        }
         updateRoutingCard()
         updateSelector(lastStatus)
+        updateEmergencyRouteButton()
+    }
+
+    private fun updateEmergencyRouteButton() {
+        emergencyRouteButton?.apply {
+            text = getString(if (DataStore.emergencyRouteAll) R.string.qmobile_emergency_route_disable else R.string.qmobile_emergency_route_enable)
+            setTextColor(if (DataStore.emergencyRouteAll) Color.rgb(255, 190, 110) else MobilePalette.text)
+            isEnabled = DataStore.serviceState != BaseService.State.Stopping
+            alpha = if (isEnabled) 1f else .55f
+        }
     }
 
     private fun updateSelector(value: AutoSelectorStatus) {
@@ -390,10 +456,10 @@ class MobileDashboardFragment : ToolbarFragment() {
         else intArrayOf(Color.rgb(16, 45, 82), Color.rgb(10, 32, 64))).apply {
         cornerRadius = dp(26).toFloat(); setStroke(dp(1), lineColor)
     }
-    private fun powerRing() = GradientDrawable().apply {
+    private fun powerRing(transitioning: Boolean = false) = GradientDrawable().apply {
         shape = GradientDrawable.OVAL
         setColor(if (MobilePalette.light) Color.rgb(235, 247, 252) else Color.rgb(13, 39, 72))
-        setStroke(dp(1), if (MobilePalette.light) MobilePalette.accent(requireContext()) else Color.rgb(56, 174, 226))
+        setStroke(dp(if (transitioning) 2 else 1), if (transitioning) Color.rgb(255, 201, 120) else if (MobilePalette.light) MobilePalette.accent(requireContext()) else Color.rgb(56, 174, 226))
     }
     private fun connectionSurface() = GradientDrawable(GradientDrawable.Orientation.TL_BR,
         if (MobilePalette.light) intArrayOf(Color.rgb(237, 248, 245), Color.rgb(230, 243, 241))
