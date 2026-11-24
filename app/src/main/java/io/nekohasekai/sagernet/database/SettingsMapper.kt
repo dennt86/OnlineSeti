@@ -15,7 +15,10 @@ import app.qthrone.mobile.outbound.json.JsonArray
 import app.qthrone.mobile.outbound.json.jsonObjectOf
 import app.qthrone.mobile.outbound.types.AutoSelector
 import app.qthrone.mobile.outbound.types.Custom
+import app.qthrone.mobile.route.OnlinesetiRouting
 import app.qthrone.mobile.utils.WdttPlusNetworkPolicy
+import app.qthrone.mobile.utils.PackageCache
+import app.qthrone.mobile.utils.RussianServicesPolicy
 import app.qthrone.core.mobile.Mobile
 import java.util.concurrent.Callable
 import java.util.concurrent.Executors
@@ -33,12 +36,15 @@ object SettingsMapper {
      * The route profile of current_route_id (the first profile when it is gone), the rule-set list, the tracked
      * groups of auto-selectors and, in :bg, the core's member check.
      */
-    fun routingInput(profile: app.qthrone.mobile.route.RouteProfile = RouteManager.current()): RoutingInput = RoutingInput(
-        EmergencyRoutePolicy.profile(profile, DataStore.emergencyRouteAll),
+    fun routingInput(profile: app.qthrone.mobile.route.RouteProfile = RouteManager.current()): RoutingInput {
+        val routedProfile = OnlinesetiRouting.withCellularDirect(profile, DataStore.russianSitesCellularDirect)
+        return RoutingInput(
+        EmergencyRoutePolicy.profile(routedProfile, DataStore.emergencyRouteAll),
         RouteManager.catalog(),
         selectorStore(),
         if (SagerNet.application.isBgProcess) CoreMemberCheck else null,
-    )
+        )
+    }
 
     /** GroupsRepo / ProfilesRepo for the auto-selector plan; each group is read once per store. */
     fun selectorStore(): SelectorStore = DatabaseSelectorStore()
@@ -51,6 +57,14 @@ object SettingsMapper {
     fun generatorSettings(): GeneratorSettings {
         val mixedEnabled = !DataStore.mixedInboundDisabled
         val clashApi = DataStore.coreBoxClashApi
+        val perApp = RussianServicesPolicy.appFilter(
+            existingEnabled = DataStore.proxyApps,
+            existingBypass = DataStore.bypass,
+            existingPackages = GeneratorSettings.splitLines(DataStore.individual),
+            russianDirectEnabled = DataStore.russianAppsDirect,
+            russianPackages = GeneratorSettings.splitLines(DataStore.russianAppBypassPackages),
+            installedPackages = PackageCache.snapshot().installedApps.keys,
+        )
         return GeneratorSettings(
             logLevel = DataStore.logLevel,
             ntpEnabled = DataStore.enableNtp,
@@ -78,9 +92,9 @@ object SettingsMapper {
             bypassLan = EmergencyRoutePolicy.bypassLan(DataStore.emergencyRouteAll, !DataStore.disablePrivateRangeBypass),
             lanSharingEnabled = DataStore.lanSharingEnabled,
             privateRanges = DataStore.vpnPrivateRanges,
-            perAppEnabled = EmergencyRoutePolicy.applyPerAppFilter(DataStore.emergencyRouteAll, DataStore.proxyApps),
-            perAppBypass = DataStore.bypass,
-            perAppPackages = GeneratorSettings.splitLines(DataStore.individual),
+            perAppEnabled = EmergencyRoutePolicy.applyPerAppFilter(DataStore.emergencyRouteAll, perApp.enabled),
+            perAppBypass = perApp.bypass,
+            perAppPackages = perApp.packages,
             httpProxyEnabled = DataStore.appendHttpProxy,
             httpProxyBypassDomains = GeneratorSettings.splitLines(DataStore.httpProxyBypass),
             remoteDns = DataStore.remoteDns,

@@ -122,6 +122,12 @@ object DataStore : OnPreferenceDataStoreChangeListener {
     var individual by configurationStore.string(Key.INDIVIDUAL)
     /** Prevent the Russian-app bypass preset from being reapplied after the user edits or clears it. */
     var ruAppBypassPresetInitialized by configurationStore.boolean(Key.RU_APP_BYPASS_PRESET_INITIALIZED)
+    /** Independent Russian-app bypass preset; existing per-app routing settings remain untouched. */
+    var russianAppsDirect by configurationStore.boolean(Key.RUSSIAN_APPS_DIRECT)
+    var russianAppBypassPackages by configurationStore.string(Key.RUSSIAN_APP_BYPASS_PACKAGES)
+    var russianAppBypassPackagesInitialized by configurationStore.boolean(Key.RUSSIAN_APP_BYPASS_PACKAGES_INITIALIZED)
+    /** Extend the built-in Russian sites rule to cellular networks, opt-in because carrier allowlists vary. */
+    var russianSitesCellularDirect by configurationStore.boolean(Key.RUSSIAN_SITES_CELLULAR_DIRECT)
     /** The VPN hands the mixed inbound to apps as the system HTTP proxy (only without inbound_auth). */
     var appendHttpProxy by configurationStore.boolean(Key.APPEND_HTTP_PROXY)
     var httpProxyBypass by configurationStore.string(Key.HTTP_PROXY_BYPASS) { "" }

@@ -19,6 +19,10 @@ object Key {
     const val BYPASS_MODE = "bypassMode"
     const val INDIVIDUAL = "individual"
     const val RU_APP_BYPASS_PRESET_INITIALIZED = "ruAppBypassPresetInitialized"
+    const val RUSSIAN_APPS_DIRECT = "russianAppsDirect"
+    const val RUSSIAN_APP_BYPASS_PACKAGES = "russianAppBypassPackages"
+    const val RUSSIAN_APP_BYPASS_PACKAGES_INITIALIZED = "russianAppBypassPackagesInitialized"
+    const val RUSSIAN_SITES_CELLULAR_DIRECT = "russianSitesCellularDirect"
     const val METERED_NETWORK = "meteredNetwork"
 
     const val SHOW_DIRECT_SPEED = "showDirectSpeed"

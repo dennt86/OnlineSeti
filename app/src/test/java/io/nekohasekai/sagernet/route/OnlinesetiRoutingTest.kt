@@ -84,6 +84,22 @@ class OnlinesetiRoutingTest {
         assertEquals("onlineseti-rules/geoip-ru.srs", OnlinesetiRouting.seedPath("geoip-ru"))
     }
 
+    @Test fun cellularDirectSwitchOnlyChangesUntouchedStockProfileAndDoesNotMutateIt() {
+        val stock = OnlinesetiRouting.defaultProfile()
+        assertTrue(OnlinesetiRouting.isStockRussiaProfile(stock))
+
+        val enabled = OnlinesetiRouting.withCellularDirect(stock, true)
+        assertTrue(enabled.rules.last().network_type.isEmpty())
+        assertEquals(listOf("wifi"), stock.rules.last().network_type)
+        assertTrue(OnlinesetiRouting.isStockRussiaProfile(enabled))
+
+        val disabled = OnlinesetiRouting.withCellularDirect(enabled, false)
+        assertEquals(listOf("wifi"), disabled.rules.last().network_type)
+        val custom = stock.copy().apply { rules.last().domain_suffix.add("private.example") }
+        assertFalse(OnlinesetiRouting.isStockRussiaProfile(custom))
+        assertSame(custom, OnlinesetiRouting.withCellularDirect(custom, true))
+    }
+
     @Test fun defaultRussiaRulesWorkWhenRemoteCatalogIsEmpty() {
         val proxy = Socks().apply { server = "192.0.2.1"; serverPort = 1080 }
         val generated = ConfigGenerator(ProfileProvider { proxy }, GeneratorSettings(vpnMode = true),

@@ -7,6 +7,43 @@ object OnlinesetiRouting {
     fun seedPath(tag: String): String? =
         if (tag in bundledTags) "onlineseti-rules/$tag.srs" else null
 
+    /** Applies the optional cellular switch only to an untouched built-in Russia profile. */
+    fun withCellularDirect(profile: RouteProfile, enabled: Boolean): RouteProfile {
+        if (!isStockRussiaProfile(profile)) return profile
+        return profile.copy().apply {
+            rules.last().network_type.clear()
+            if (!enabled) rules.last().network_type.add("wifi")
+        }
+    }
+
+    fun isStockRussiaProfile(profile: RouteProfile): Boolean =
+        matchesStockProfile(profile, directOnCellular = false) || matchesStockProfile(profile, directOnCellular = true)
+
+    private fun matchesStockProfile(profile: RouteProfile, directOnCellular: Boolean): Boolean {
+        val expected = defaultProfile()
+        if (directOnCellular) expected.rules.last().network_type.clear()
+        return RouteProfile::class.java.fields
+            .filterNot { java.lang.reflect.Modifier.isStatic(it.modifiers) || it.name == "id" }
+            .all { field ->
+                val left = field.get(profile)
+                val right = field.get(expected)
+                when {
+                    field.name == "rules" -> {
+                        @Suppress("UNCHECKED_CAST")
+                        val actualRules = left as List<RouteRule>
+                        @Suppress("UNCHECKED_CAST")
+                        val expectedRules = right as List<RouteRule>
+                        actualRules.size == expectedRules.size && actualRules.indices.all { index ->
+                            RouteRule::class.java.fields
+                                .filterNot { java.lang.reflect.Modifier.isStatic(it.modifiers) }
+                                .all { ruleField -> ruleField.get(actualRules[index]) == ruleField.get(expectedRules[index]) }
+                        }
+                    }
+                    else -> left == right
+                }
+            }
+    }
+
     fun defaultProfile(): RouteProfile = RouteProfile.defaultProfile().apply {
         name = "Onlineseti · Россия напрямую"
         rules.add(RouteRule().apply {

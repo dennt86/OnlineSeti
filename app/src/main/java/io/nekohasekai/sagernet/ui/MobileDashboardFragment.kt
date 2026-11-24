@@ -51,6 +51,7 @@ class MobileDashboardFragment : ToolbarFragment() {
     private var routingValue: TextView? = null
     private var appRoutingValue: TextView? = null
     private var appRoutingCard: View? = null
+    private var russianServicesValue: TextView? = null
     private var emergencyRouteButton: TextView? = null
     private var lastStatus: AutoSelectorStatus = AutoSelectorStatus.IDLE
     private var profileRefreshKey = Long.MIN_VALUE
@@ -254,6 +255,11 @@ class MobileDashboardFragment : ToolbarFragment() {
             appRoutingValue = it.tag as? TextView
         }, LinearLayout.LayoutParams(-1, dp(62)).apply { topMargin = dp(10) })
 
+        column.addView(summaryCard("СЕРВИСЫ РОССИИ", "Настроить") {
+            startActivity(Intent(requireContext(), RussianServicesActivity::class.java))
+        }.also { russianServicesValue = it.tag as? TextView },
+            LinearLayout.LayoutParams(-1, dp(62)).apply { topMargin = dp(9) })
+
         val support = LinearLayout(context).apply {
             gravity = Gravity.CENTER; background = roundedOutline(); setPadding(dp(12), dp(11), dp(12), dp(11))
             isClickable = true; isFocusable = true
@@ -329,6 +335,7 @@ class MobileDashboardFragment : ToolbarFragment() {
         updateRoutingCard()
         updateSelector(lastStatus)
         updateEmergencyRouteButton()
+        updateRussianServicesSummary()
     }
 
     private fun updateEmergencyRouteButton() {
@@ -418,6 +425,17 @@ class MobileDashboardFragment : ToolbarFragment() {
         } else {
             appRoutingValue?.text = "Все приложения через VPN"
             appRoutingCard?.contentDescription = "Все приложения используют VPN. Нажмите, чтобы настроить исключения."
+        }
+    }
+
+    private fun updateRussianServicesSummary() {
+        val apps = DataStore.russianAppsDirect
+        val sites = DataStore.russianSitesCellularDirect
+        russianServicesValue?.text = when {
+            apps && sites -> "Приложения и сайты · мобильная сеть"
+            apps -> "Приложения · сайты по Wi‑Fi"
+            sites -> "Сайты · мобильная сеть"
+            else -> "Настроить прямой доступ"
         }
     }
 

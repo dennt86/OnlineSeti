@@ -345,6 +345,12 @@
             android:launchMode="singleTask"
             android:parentActivityName=".ui.MainActivity" />
         <activity
+            android:name="app.qthrone.mobile.ui.RussianServicesActivity"
+            android:configChanges="uiMode"
+            android:exported="false"
+            android:label="Сервисы России"
+            android:parentActivityName=".ui.MainActivity" />
+        <activity
             android:name="app.qthrone.mobile.ui.ScannerActivity"
             android:configChanges="uiMode"
             android:excludeFromRecents="true"
