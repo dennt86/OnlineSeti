@@ -152,7 +152,7 @@ jobs:
           gh release upload "$PUBLISH_TAG" dist/final/* --clobber
           while IFS= read -r asset; do
             gh release delete-asset "$PUBLISH_TAG" "$asset" --yes
-          done < <(gh release view "$PUBLISH_TAG" --json assets --jq '.assets[].name | select(startswith("input-") and endswith("-output-metadata.json"))')
+          done < <(gh release view "$PUBLISH_TAG" --json assets --jq '.assets[].name | select(startswith("input-") and (endswith(".apk") or endswith("-output-metadata.json")))')
 
       - name: Publish release
         if: ${{ github.event_name == 'push' || inputs.publish }}
