@@ -39,7 +39,7 @@ jobs:
         id: version
         env:
           PUBLISH: ${{ github.event_name == 'push' || inputs.publish }}
-          GH_TOKEN: ${{ github.token }}
+          GH_TOKEN: ${{ secrets.RELEASE_GH_TOKEN }}
         run: |
           set -euo pipefail
           python3 buildScript/release_tag.py
@@ -60,7 +60,7 @@ jobs:
       - name: Stage signed APKs in a draft release
         timeout-minutes: 20
         env:
-          GH_TOKEN: ${{ github.token }}
+          GH_TOKEN: ${{ secrets.RELEASE_GH_TOKEN }}
           GH_REPO: ${{ github.repository }}
           TAG: ${{ steps.version.outputs.tag }}
           RELEASE_NAME: ${{ steps.version.outputs.name }}
@@ -97,7 +97,7 @@ jobs:
     needs: build
     runs-on: ubuntu-latest
     env:
-      GH_TOKEN: ${{ github.token }}
+      GH_TOKEN: ${{ secrets.RELEASE_GH_TOKEN }}
       GH_REPO: ${{ github.repository }}
       TAG: ${{ needs.build.outputs.tag }}
       RELEASE_NAME: ${{ needs.build.outputs.name }}
