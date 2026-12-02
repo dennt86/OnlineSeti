@@ -1,0 +1,168 @@
+name: OnlineSeti VPN release
+run-name: OnlineSeti VPN release
+on:
+  # Version validity and monotonicity are checked by buildScript/release_tag.py before publishing.
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+    inputs:
+      publish:
+        description: Publish the release v<VERSION_NAME> at this commit (otherwise keep it as a draft for review)
+        type: boolean
+        default: true
+concurrency:
+  group: release
+  cancel-in-progress: false
+permissions:
+  contents: write
+  actions: read
+jobs:
+  build:
+    name: Build APKs
+    runs-on: ubuntu-latest
+    outputs:
+      tag: ${{ steps.version.outputs.tag }}
+      name: ${{ steps.version.outputs.name }}
+    env:
+      SIGNING_KEYSTORE_B64: ${{ secrets.SIGNING_KEYSTORE_B64 }}
+      SIGNING_STORE_PASSWORD: ${{ secrets.SIGNING_STORE_PASSWORD }}
+      SIGNING_KEY_ALIAS: ${{ secrets.SIGNING_KEY_ALIAS }}
+      SIGNING_KEY_PASSWORD: ${{ secrets.SIGNING_KEY_PASSWORD }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+      - name: Release numbering regression
+        run: python3 buildScript/test_release_tag.py
+      # Public tags use three version components and always increase.
+      - name: Version
+        id: version
+        env:
+          PUBLISH: ${{ github.event_name == 'push' || inputs.publish }}
+          GH_TOKEN: ${{ secrets.RELEASE_GH_TOKEN }}
+        run: |
+          set -euo pipefail
+          python3 buildScript/release_tag.py
+      - name: Match pushed tag to app version
+        if: github.event_name == 'push'
+        env:
+          RELEASE_TAG: ${{ steps.version.outputs.tag }}
+        run: test "$GITHUB_REF_NAME" = "$RELEASE_TAG"
+      - name: Build
+        uses: ./.github/actions/android-build
+        with:
+          tasks: app:testOssDebugUnitTest app:assembleOssRelease app:assembleOssClient
+          channel: stable
+          build-number: ${{ steps.version.outputs.build }}
+          sign: 'true'
+      - name: Verify release SSH classes
+        run: python3 buildScript/check_release_ssh.py app/build/outputs/apk/oss/release
+      - name: Stage signed APKs in a draft release
+        timeout-minutes: 20
+        env:
+          GH_TOKEN: ${{ secrets.RELEASE_GH_TOKEN }}
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ steps.version.outputs.tag }}
+          RELEASE_NAME: ${{ steps.version.outputs.name }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          stage="$RUNNER_TEMP/release-source"
+          mkdir -p "$stage"
+          shopt -s nullglob
+          pro_apks=(app/build/outputs/apk/oss/release/*.apk)
+          client_apks=(app/build/outputs/apk/oss/client/*.apk)
+          test "${#pro_apks[@]}" -eq 4
+          test "${#client_apks[@]}" -eq 4
+          for apk in "${pro_apks[@]}"; do
+            ln -s "$GITHUB_WORKSPACE/$apk" "$stage/input-pro-$(basename "$apk")"
+          done
+          for apk in "${client_apks[@]}"; do
+            ln -s "$GITHUB_WORKSPACE/$apk" "$stage/input-client-$(basename "$apk")"
+          done
+          cp app/build/outputs/apk/oss/release/output-metadata.json "$stage/input-pro-output-metadata.json"
+          cp app/build/outputs/apk/oss/client/output-metadata.json "$stage/input-client-output-metadata.json"
+          sources=("$stage"/input-*)
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            while IFS= read -r asset; do
+              gh release delete-asset "$TAG" "$asset" --yes
+            done < <(gh release view "$TAG" --json assets --jq '.assets[].name | select(startswith("input-"))')
+            gh release upload "$TAG" "${sources[@]}" --clobber
+          else
+            gh release create "$TAG" "${sources[@]}" --draft --target "$GITHUB_SHA" --title "$RELEASE_NAME" --notes-file RELEASE_NOTES.md
+          fi
+
+  package:
+    name: Package and publish
+    needs: build
+    runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ secrets.RELEASE_GH_TOKEN }}
+      GH_REPO: ${{ github.repository }}
+      TAG: ${{ needs.build.outputs.tag }}
+      RELEASE_NAME: ${{ needs.build.outputs.name }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+      - name: Download signed APKs
+        shell: bash
+        run: |
+          set -euo pipefail
+          stage="$RUNNER_TEMP/release-source"
+          mkdir -p "$stage/pro" "$stage/client"
+          gh release download "$TAG" --pattern 'input-*.apk' --dir "$stage"
+          gh release download "$TAG" --pattern 'input-*-output-metadata.json' --dir "$stage"
+          for apk in "$stage"/input-pro-*.apk; do
+            cp "$apk" "$stage/pro/${apk##*/input-pro-}"
+          done
+          for apk in "$stage"/input-client-*.apk; do
+            cp "$apk" "$stage/client/${apk##*/input-client-}"
+          done
+          cp "$stage/input-pro-output-metadata.json" "$stage/pro/output-metadata.json"
+          cp "$stage/input-client-output-metadata.json" "$stage/client/output-metadata.json"
+          mkdir -p app/build/outputs/apk/oss
+          cp -R "$stage/pro" app/build/outputs/apk/oss/release
+          cp -R "$stage/client" app/build/outputs/apk/oss/client
+      - name: Install pinned Android build tools
+        shell: bash
+        run: |
+          set -euo pipefail
+          SDKMANAGER="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
+          echo y | "$SDKMANAGER" --install 'build-tools;35.0.1'
+      - name: Release assets
+        timeout-minutes: 15
+        run: |
+          set -euo pipefail
+          python3 buildScript/release_assets.py app/build/outputs/apk/oss/release dist/pro stable
+          python3 buildScript/release_assets.py app/build/outputs/apk/oss/client dist/client stable onlineseti-update-client.json
+          mkdir -p dist/final
+          cp dist/pro/*.apk dist/final/
+          cp dist/pro/onlineseti-update.json dist/final/
+          cp dist/pro/SHA256SUMS dist/final/SHA256SUMS-pro.txt
+          cp dist/client/*.apk dist/final/
+          cp dist/client/onlineseti-update-client.json dist/final/
+          cp dist/client/SHA256SUMS dist/final/SHA256SUMS-client.txt
+          cp app/build/outputs/apk/oss/client/OnlinesetiVPN-*-arm64-v8a-client.apk dist/final/OnlineSetiVPN-client.apk
+      - name: Upload final assets and remove staging APKs
+        timeout-minutes: 20
+        env:
+          PUBLISH_TAG: ${{ needs.build.outputs.tag }}
+        run: |
+          set -euo pipefail
+          gh release upload "$PUBLISH_TAG" dist/final/* --clobber
+          while IFS= read -r asset; do
+            gh release delete-asset "$PUBLISH_TAG" "$asset" --yes
+          done < <(gh release view "$PUBLISH_TAG" --json assets --jq '.assets[].name | select(startswith("input-") and (endswith(".apk") or endswith("-output-metadata.json")))')
+
+      - name: Publish release
+        if: ${{ github.event_name == 'push' || inputs.publish }}
+        env:
+          PUBLISH_TAG: ${{ needs.build.outputs.tag }}
+          RELEASE_NAME: ${{ needs.build.outputs.name }}
+        run: |
+          set -euo pipefail
+          if [[ "$PUBLISH_TAG" == *-beta.* || "$PUBLISH_TAG" == *-rc.* ]]; then
+            gh release edit "$PUBLISH_TAG" --draft=false --title "$RELEASE_NAME" --prerelease --latest=false
+          else
+            gh release edit "$PUBLISH_TAG" --draft=false --title "$RELEASE_NAME" --latest
+          fi
