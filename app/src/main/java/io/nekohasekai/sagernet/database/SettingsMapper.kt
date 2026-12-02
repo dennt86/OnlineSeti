@@ -2,6 +2,7 @@ package app.qthrone.mobile.database
 
 import app.qthrone.mobile.Key
 import app.qthrone.mobile.SagerNet
+import app.qthrone.mobile.ktx.Logs
 import app.qthrone.mobile.outbound.BuildContext
 import app.qthrone.mobile.outbound.Outbound
 import app.qthrone.mobile.outbound.OutboundFactory
@@ -192,13 +193,24 @@ object SettingsMapper {
             val members = SagerDatabase.proxyDao.getByGroup(gid).map {
                 SelectorMember(it.id, it.outbound, it.latency, it.latencyAt, it.testCountry.orEmpty())
             }
+            val cellularDefault = WdttPlusNetworkPolicy.isCellularDefault()
+            val wdttCount = members.count { it.outbound?.type == "wdttplus" }
+            if (wdttCount > 0) {
+                Logs.i(
+                    "[Auto selector] WDTT Plus cellular policy: cellularDefault=$cellularDefault, " +
+                        "members=$wdttCount, policy=${if (cellularDefault) "first and pinned" else "excluded on Wi-Fi"}",
+                )
+            }
             val landing = group.landingProxyId.takeIf { it > 0 } ?: -1L
             val front = group.frontProxyId.takeIf { it > 0 } ?: -1L
             fun outbound(id: Long): Outbound? = if (id > 0) SagerDatabase.proxyDao.getById(id)?.outbound else null
             return SelectorGroup(
                 group.id, group.name, landing, front, outbound(landing), outbound(front), members,
-                wdttPlusAllowed = true,
-                wdttPlusPreferred = WdttPlusNetworkPolicy.isCellularDefault(),
+                // WDTT Plus is cellular-only. On Wi-Fi it must be removed from the candidate
+                // pool entirely; treating it as a last-resort member starts the VK client and
+                // can fail the whole auto-selector before ordinary candidates are available.
+                wdttPlusAllowed = cellularDefault,
+                wdttPlusPreferred = cellularDefault,
             )
         }
     }

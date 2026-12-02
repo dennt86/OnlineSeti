@@ -703,7 +703,7 @@
     <string name="route_profile_default_outbound">Standard-Ausgangsverbindung</string>
     <string name="route_profile_remote_source">Remote-Quelle</string>
     <string name="route_profile_url">URL</string>
-    <string name="route_profile_url_hint">https://… (throne://route-Link, base64 oder JSON)</string>
+    <string name="route_profile_url_hint">https://… (OnlineSeti route-Link, base64 oder JSON)</string>
     <string name="route_profile_auto_update">Auto-Aktualisierung</string>
     <string name="route_profile_auto_update_sum">Dieses Profil bei der Auto-Aktualisierung von Remote-Profilen neu von der URL abrufen. Deine lokalen Bearbeitungen werden bei jeder Aktualisierung überschrieben.</string>
     <string name="route_profile_fetch">Jetzt abrufen</string>

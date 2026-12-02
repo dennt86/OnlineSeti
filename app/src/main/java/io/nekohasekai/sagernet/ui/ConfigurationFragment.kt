@@ -728,8 +728,13 @@ class ConfigurationFragment : ToolbarFragment(R.layout.layout_group_list),
                 DataStore.selectedProxy = id
                 ProfileManager.postUpdate(last, noTraffic = true)
                 if (DataStore.serviceState.canStop) SagerNet.reloadService()
+                else SagerNet.startService()
             } else if (toggleOnTv && SagerNet.isTv && previous == id) {
                 if (DataStore.serviceState.started) SagerNet.stopService() else SagerNet.startService()
+            } else if (!DataStore.serviceState.started) {
+                // Selecting a server while disconnected should connect immediately; users
+                // should not have to leave the Servers tab and press the main connect button.
+                SagerNet.startService()
             }
         }
     }

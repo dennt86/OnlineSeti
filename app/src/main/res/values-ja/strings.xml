@@ -1040,7 +1040,7 @@
     <string name="route_profile_rules">ルール（%d）</string>
     <string name="route_profile_title">ルートプロファイル</string>
     <string name="route_profile_url">URL</string>
-    <string name="route_profile_url_hint">https://…（throne://route リンク、base64、または JSON）</string>
+    <string name="route_profile_url_hint">https://…（OnlineSeti route リンク、base64、または JSON）</string>
     <string name="route_profiles">ルーティングプロファイル</string>
     <string name="route_profiles_sum">ルーティングプロファイルの作成・編集・インポート・ダウンロード</string>
     <string name="route_raw_not_usable">OnlineSeti VPN デスクトップの生ルーティングプロファイルは Android では使用できません。</string>

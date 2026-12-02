@@ -711,7 +711,7 @@
     <string name="route_profile_default_outbound">Varsayılan giden</string>
     <string name="route_profile_remote_source">Uzak kaynak</string>
     <string name="route_profile_url">URL</string>
-    <string name="route_profile_url_hint">https://… (throne://route bağlantısı, base64 veya JSON)</string>
+    <string name="route_profile_url_hint">https://… (OnlineSeti route bağlantısı, base64 veya JSON)</string>
     <string name="route_profile_auto_update">Otomatik güncelleme</string>
     <string name="route_profile_auto_update_sum">Uzak profiller otomatik güncellendiğinde bu profili URL\'den yeniden getir. Yerel düzenlemeleriniz her güncellemede üzerine yazılır.</string>
     <string name="route_profile_fetch">Şimdi getir</string>

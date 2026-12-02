@@ -707,7 +707,7 @@
     <string name="route_profile_default_outbound">Outbound default</string>
     <string name="route_profile_remote_source">Sumber remote</string>
     <string name="route_profile_url">URL</string>
-    <string name="route_profile_url_hint">https://… (tautan throne://route, base64, atau JSON)</string>
+    <string name="route_profile_url_hint">https://… (tautan OnlineSeti route, base64, atau JSON)</string>
     <string name="route_profile_auto_update">Pembaruan otomatis</string>
     <string name="route_profile_auto_update_sum">Ambil ulang profil ini dari URL saat profil remote diperbarui otomatis. Suntingan lokal Anda ditimpa setiap pembaruan.</string>
     <string name="route_profile_fetch">Ambil sekarang</string>

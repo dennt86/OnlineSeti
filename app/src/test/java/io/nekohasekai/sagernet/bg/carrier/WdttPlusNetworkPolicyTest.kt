@@ -130,8 +130,18 @@ class WdttPlusNetworkPolicyTest {
             allowInitialWdttPin = false,
             stabilizeSelectedAfterFailover = false,
         ) == null)
-        // Do not fail back to WDTT on a transient recovery while the pinned backup is healthy.
-        assertTrue(target("ready", "backup", "backup", "ok", "ok", "ok") == null)
+        // On cellular, ordinary members are temporary: confirmed WDTT recovery restores priority.
+        assertTrue(target("ready", "backup", "backup", "ok", "ok", "ok") == "wdtt")
+        assertTrue(WdttPlusNetworkPolicy.cellularPinTarget(
+            phase = "ready",
+            selectedTag = "backup",
+            pinnedTag = "backup",
+            wdttTag = "wdtt",
+            wdttState = "ok",
+            pinnedState = "ok",
+            selectedState = "ok",
+            wdttQualified = false,
+        ) == null)
         assertTrue(target("ready", "wdtt", "backup", "ok", "dead", "ok") == "wdtt")
         // Startup's untested WDTT is not a confirmed outage and must not pin a backup.
         assertTrue(target("probing", "backup", "", "untested", "", "ok") == null)

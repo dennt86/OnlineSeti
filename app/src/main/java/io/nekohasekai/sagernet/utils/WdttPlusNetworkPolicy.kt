@@ -41,11 +41,7 @@ object WdttPlusNetworkPolicy {
     ): Boolean = cellularDefault && wdttTag.isNotEmpty() && selectedTag != wdttTag &&
         pinnedTag.isEmpty() && memberUsable
 
-    /**
-     * Keep cellular failover stable: pin WDTT as the initial preference, then pin a selected
-     * backup only after the currently pinned member has a confirmed dead/cooldown state.
-     * A healthy backup remains pinned when WDTT recovers, avoiding a disruptive failback.
-     */
+    /** Keep WDTT preferred on cellular, fail over only after confirmed failure, and return after confirmed recovery. */
     fun cellularPinTarget(
         phase: String,
         selectedTag: String,
@@ -55,6 +51,7 @@ object WdttPlusNetworkPolicy {
         pinnedState: String,
         selectedState: String,
         selectedQualified: Boolean = true,
+        wdttQualified: Boolean = true,
         allowInitialWdttPin: Boolean = true,
         stabilizeSelectedAfterFailover: Boolean = false,
     ): String? {
@@ -62,7 +59,7 @@ object WdttPlusNetworkPolicy {
         // suppresses selection of other candidates. Require the core's qualification
         // check before making that transient choice sticky.
         if (selectedState == "degraded" && !selectedQualified) return null
-        if (wdttTag.isEmpty() || selectedTag.isEmpty() || selectedTag == pinnedTag) return null
+        if (wdttTag.isEmpty() || selectedTag.isEmpty()) return null
         if (pinnedTag.isEmpty()) {
             // Anchor a successful failover before applying startup preference.
             // The failed member's probe may still look healthy for a short time.
@@ -74,6 +71,12 @@ object WdttPlusNetworkPolicy {
             if (!allowInitialWdttPin) return null
             return wdttTag.takeIf { wdttState == "ok" || wdttState == "degraded" }
         }
+        // On cellular, a backup is temporary: return to WDTT after its probes
+        // confirm recovery instead of leaving the backup pinned indefinitely.
+        if (pinnedTag != wdttTag && phase == "ready" && wdttState == "ok" && wdttQualified) {
+            return wdttTag
+        }
+        if (selectedTag == pinnedTag) return null
         if (phase != "ready" || (pinnedState != "dead" && pinnedState != "cooldown")) return null
         return selectedTag.takeIf { selectedState == "ok" || selectedState == "degraded" }
     }

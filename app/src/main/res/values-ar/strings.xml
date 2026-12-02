@@ -1011,7 +1011,7 @@
     <string name="route_profile_rules">القواعد (%d)</string>
     <string name="route_profile_title">ملف التوجيه</string>
     <string name="route_profile_url">الرابط</string>
-    <string name="route_profile_url_hint">https://… (رابط throne://route أو base64 أو JSON)</string>
+    <string name="route_profile_url_hint">https://… (رابط OnlineSeti route أو base64 أو JSON)</string>
     <string name="route_profiles">ملفات التوجيه</string>
     <string name="route_profiles_sum">إنشاء وتحرير واستيراد وتنزيل ملفات التوجيه</string>
     <string name="route_raw_not_usable">لا يمكن استخدام ملفات التوجيه الخام من OnlineSeti VPN لسطح المكتب على Android.</string>

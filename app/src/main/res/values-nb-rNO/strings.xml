@@ -707,7 +707,7 @@
     <string name="route_profile_default_outbound">Standard utgående</string>
     <string name="route_profile_remote_source">Ekstern kilde</string>
     <string name="route_profile_url">URL</string>
-    <string name="route_profile_url_hint">https://… (throne://route-lenke, base64 eller JSON)</string>
+    <string name="route_profile_url_hint">https://… (OnlineSeti route-lenke, base64 eller JSON)</string>
     <string name="route_profile_auto_update">Automatisk oppdatering</string>
     <string name="route_profile_auto_update_sum">Hent denne profilen på nytt fra URL-en når eksterne profiler oppdateres automatisk. Dine lokale redigeringer overskrives ved hver oppdatering.</string>
     <string name="route_profile_fetch">Hent nå</string>

@@ -61,7 +61,7 @@
     <!-- notification category -->
     <string name="service_vpn">VPN 服務</string>
     <string name="service_proxy">代理服務</string>
-    <string name="forward_success">SagerNet 已啟動。</string>
+    <string name="forward_success">OnlineSeti VPN 已啟動。</string>
     <string name="invalid_server">伺服器名稱無效</string>
     <string name="stop">停止</string>
     <string name="stopping">正在關閉…</string>
@@ -1059,7 +1059,7 @@
     <string name="route_profile_rules">規則（%d）</string>
     <string name="route_profile_title">路由配置</string>
     <string name="route_profile_url">URL</string>
-    <string name="route_profile_url_hint">https://…（throne://route 連結、base64 或 JSON）</string>
+    <string name="route_profile_url_hint">https://…（OnlineSeti route 連結、base64 或 JSON）</string>
     <string name="route_profiles">路由配置</string>
     <string name="route_profiles_sum">建立、編輯、匯入與下載路由配置</string>
     <string name="route_raw_not_usable">來自 OnlineSeti VPN 桌面版的原始路由配置無法在 Android 上使用。</string>

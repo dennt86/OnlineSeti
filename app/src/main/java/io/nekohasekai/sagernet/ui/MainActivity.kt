@@ -14,6 +14,7 @@ import android.view.KeyEvent
 import android.view.MenuItem
 import android.view.View
 import android.view.ViewGroup
+import android.widget.TextView
 import androidx.activity.addCallback
 import androidx.annotation.IdRes
 import androidx.core.content.ContextCompat
@@ -563,6 +564,9 @@ class MainActivity : ThemedActivity(),
 
     override fun snackbarInternal(text: CharSequence): Snackbar {
         return Snackbar.make(binding.coordinator, text, Snackbar.LENGTH_LONG).apply {
+            // Native transport failures carry a useful diagnosis; the default one-line
+            // layout clips it on narrow phones, so allow the message to wrap visibly.
+            view.findViewById<TextView>(com.google.android.material.R.id.snackbar_text)?.maxLines = 4
             if (binding.fab.visibility == View.VISIBLE) anchorAboveFab()
         }
     }

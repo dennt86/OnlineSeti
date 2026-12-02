@@ -3,6 +3,10 @@ package app.qthrone.mobile.bg.carrier
 import app.qthrone.mobile.outbound.json.JsonInput
 
 internal object NativeSessionPolicy {
+    /** A broken WDTT Plus member must not prevent an auto-selector from starting its other profiles. */
+    fun isOptionalAutoSelectorCarrier(autoSelector:Boolean,kind:CarrierKind):Boolean =
+        autoSelector && kind == CarrierKind.WDTTPLUS
+
     fun probeConfig(kind:CarrierKind,privateJson:String,interactive:Boolean,latencyProbe:Boolean=!interactive):String {
         if((interactive && !latencyProbe) || kind != CarrierKind.QWDTT) return privateJson
         return JsonInput.parseObject(privateJson).also {

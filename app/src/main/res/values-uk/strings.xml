@@ -1004,7 +1004,7 @@
     <string name="route_profile_rules">Правила (%d)</string>
     <string name="route_profile_title">Маршрутний профіль</string>
     <string name="route_profile_url">URL</string>
-    <string name="route_profile_url_hint">https://… (посилання throne://route, base64 або JSON)</string>
+    <string name="route_profile_url_hint">https://… (посилання OnlineSeti route, base64 або JSON)</string>
     <string name="route_profiles">Маршрутизаційні профілі</string>
     <string name="route_profiles_sum">Створення, редагування, імпорт і завантаження маршрутизаційних профілів</string>
     <string name="route_raw_not_usable">Необроблені маршрутизаційні профілі з OnlineSeti VPN desktop неможливо використовувати на Android.</string>

@@ -816,7 +816,7 @@
     <string name="route_profile_default_outbound">Default outbound</string>
     <string name="route_profile_remote_source">Remote source</string>
     <string name="route_profile_url">URL</string>
-    <string name="route_profile_url_hint">https://… (throne://route link, base64, or JSON)</string>
+    <string name="route_profile_url_hint">https://… (OnlineSeti route link, base64, or JSON)</string>
     <string name="route_profile_auto_update">Auto update</string>
     <string name="route_profile_auto_update_sum">Re-fetch this profile from the URL when remote profiles auto-update. Your local edits are overwritten on each update.</string>
     <string name="route_profile_fetch">Fetch now</string>
@@ -1898,12 +1898,12 @@
     <string name="provider_routing_proxy_ips">Proxied IPs</string>
     <string name="provider_routing_block_sites">Blocked domains</string>
     <string name="provider_routing_block_ips">Blocked IPs</string>
+    <string name="qmobile_vk_authorizing">VK authorization…</string>
+    <string name="qmobile_vk_captcha">VK confirmation…</string>
     <string name="qmobile_emergency_route_enable">Route everything through VPN</string>
     <string name="qmobile_emergency_route_disable">Restore normal routing</string>
     <string name="qmobile_emergency_route_on">All traffic is routed through VPN</string>
     <string name="qmobile_emergency_route_off">Normal routing restored</string>
-    <string name="qmobile_vk_authorizing">VK authorization…</string>
-    <string name="qmobile_vk_captcha">VK confirmation…</string>
     <string name="qmobile_vk_waiting">Waiting for VK…</string>
     <string name="qmobile_reconnecting">Reconnecting…</string>
     <string name="wdttplus_mobile_network_required">WDTT Plus works only on a mobile network. Switch off Wi-Fi or choose another server.</string>

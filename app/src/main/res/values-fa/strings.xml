@@ -1068,7 +1068,7 @@
     <string name="route_profile_rules">قوانین (%d)</string>
     <string name="route_profile_title">پروفایل مسیریابی</string>
     <string name="route_profile_url">URL</string>
-    <string name="route_profile_url_hint">https://… (پیوند throne://route، base64، یا JSON)</string>
+    <string name="route_profile_url_hint">https://… (پیوند OnlineSeti route، base64، یا JSON)</string>
     <string name="route_profiles">پروفایل‌های مسیریابی</string>
     <string name="route_profiles_sum">ایجاد، ویرایش، درون‌ریزی و دانلود پروفایل‌های مسیریابی</string>
     <string name="route_raw_not_usable">پروفایل‌های مسیریابی خام از دسکتاپ OnlineSeti VPN را نمی‌توان روی اندروید استفاده کرد.</string>

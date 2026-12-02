@@ -4,6 +4,13 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class NativeSessionPolicyTest {
+    @Test fun wdttPlusStartupFailureIsOptionalOnlyInsideAnAutoSelector() {
+        assertTrue(NativeSessionPolicy.isOptionalAutoSelectorCarrier(true,CarrierKind.WDTTPLUS))
+        assertFalse(NativeSessionPolicy.isOptionalAutoSelectorCarrier(false,CarrierKind.WDTTPLUS))
+        assertFalse(NativeSessionPolicy.isOptionalAutoSelectorCarrier(true,CarrierKind.QWDTT))
+        assertFalse(NativeSessionPolicy.isOptionalAutoSelectorCarrier(true,CarrierKind.OPENFLUX))
+    }
+
     @Test fun nineWorkerProbeNeverChangesTheProfileOrAnInteractiveConnection() {
         val source="""{"peer":"192.0.2.1:56003","device_id":"phone","workers":108,"mode":"raw","hashes":["one","two","three"]}"""
         val probe=app.qthrone.mobile.outbound.json.JsonInput.parseObject(NativeSessionPolicy.probeConfig(CarrierKind.QWDTT,source,false))

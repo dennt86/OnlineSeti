@@ -96,11 +96,18 @@ abstract class BoxInstance(
             for(plan in config.carrierPlans) {
                 val selectorWarmup = if (config.autoSelector != null &&
                     plan.kind == app.qthrone.mobile.bg.carrier.CarrierKind.WDTTPLUS) 9 else 0
-                carrierProcesses.add(CarrierPool.acquire(
-                    plan,
-                    minimumWorkersBeforeReady = selectorWarmup,
-                    onStatus = { nativeStatus?.update(it) },
-                ))
+                try {
+                    carrierProcesses.add(CarrierPool.acquire(
+                        plan,
+                        minimumWorkersBeforeReady = selectorWarmup,
+                        onStatus = { nativeStatus?.update(it) },
+                    ))
+                } catch(error:Exception) {
+                    if (error is kotlinx.coroutines.CancellationException) throw error
+                    if (!app.qthrone.mobile.bg.carrier.NativeSessionPolicy.isOptionalAutoSelectorCarrier(
+                            config.autoSelector != null, plan.kind)) throw error
+                    Logs.w("[Auto selector] WDTT Plus member ${plan.profileId} could not start; keeping the other profiles available: ${error.readableMessage}")
+                }
             }
             nativeStatus?.update(NativeConnectionStage.CONNECTED)
             loadConfig()

@@ -703,7 +703,7 @@
     <string name="route_profile_default_outbound">Standaard outbound</string>
     <string name="route_profile_remote_source">Externe bron</string>
     <string name="route_profile_url">URL</string>
-    <string name="route_profile_url_hint">https://… (throne://route-link, base64 of JSON)</string>
+    <string name="route_profile_url_hint">https://… (OnlineSeti route-link, base64 of JSON)</string>
     <string name="route_profile_auto_update">Automatisch bijwerken</string>
     <string name="route_profile_auto_update_sum">Dit profiel opnieuw van de URL ophalen wanneer externe profielen automatisch bijwerken. Uw lokale wijzigingen worden bij elke update overschreven.</string>
     <string name="route_profile_fetch">Nu ophalen</string>

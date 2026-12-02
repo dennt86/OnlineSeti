@@ -106,7 +106,7 @@ class CarrierProcess private constructor(private val process: Process, private v
     }
 
     companion object {
-        private const val WRONG_PASSWORD="Неверный пароль подключения или несовместимый WRAP: сервер не отвечает на рукопожатие"
+        private const val WRONG_PASSWORD="WDTT Plus: сервер не ответил на рукопожатие WRAP. Проверьте пароль подключения и доступность сервера"
 
         suspend fun start(
             kind: CarrierKind, nativeDirectory: File, privateDirectory: File,

@@ -703,7 +703,7 @@
     <string name="route_profile_default_outbound">Outbound predefinito</string>
     <string name="route_profile_remote_source">Sorgente remota</string>
     <string name="route_profile_url">URL</string>
-    <string name="route_profile_url_hint">https://… (link throne://route, base64 o JSON)</string>
+    <string name="route_profile_url_hint">https://… (link OnlineSeti route, base64 o JSON)</string>
     <string name="route_profile_auto_update">Aggiornamento automatico</string>
     <string name="route_profile_auto_update_sum">Recupera di nuovo questo profilo dall\'URL quando i profili remoti si aggiornano automaticamente. Le tue modifiche locali vengono sovrascritte ad ogni aggiornamento.</string>
     <string name="route_profile_fetch">Recupera ora</string>

@@ -1065,7 +1065,7 @@
     <string name="route_profile_rules">规则（%d）</string>
     <string name="route_profile_title">路由配置</string>
     <string name="route_profile_url">URL</string>
-    <string name="route_profile_url_hint">https://…（throne://route 链接、base64 或 JSON）</string>
+    <string name="route_profile_url_hint">https://…（OnlineSeti route 链接、base64 或 JSON）</string>
     <string name="route_profiles">路由配置</string>
     <string name="route_profiles_sum">创建、编辑、导入与下载路由配置</string>
     <string name="route_raw_not_usable">来自 OnlineSeti VPN 桌面版的原始路由配置无法在 Android 上使用。</string>

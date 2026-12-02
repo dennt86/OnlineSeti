@@ -31,6 +31,7 @@ python3 scripts/fetch_local_assets.py
 mkdir -p app/src/main/assets/schema
 python3 scripts/prepare_mobile_core.py "$WORK/core/core"
 python3 scripts/patch_mobile_trusttunnel.py "$WORK/core/core"
+python3 scripts/patch_cellular_autoselector.py "$WORK/core/core"
 python3 - <<'PY'
 import os,pathlib
 p=pathlib.Path(os.environ['WORK'])/'core/script/build_android.sh'

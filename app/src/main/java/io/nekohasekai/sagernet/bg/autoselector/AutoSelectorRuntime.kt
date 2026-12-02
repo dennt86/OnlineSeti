@@ -550,7 +550,7 @@ object AutoSelectorRuntime {
         if (exhausted) onExhausted(run)
     }
 
-    /** Anchor a confirmed cellular failover, without failing back merely because WDTT recovers. */
+    /** Anchor a confirmed cellular failover, then restore WDTT after its health is confirmed again. */
     private fun stabilizeCellularPin(
         run: Run,
         sample: AutoSelectorCore.Sample,
@@ -571,6 +571,7 @@ object AutoSelectorRuntime {
             pinnedState = pinned?.state.orEmpty(),
             selectedState = selected?.state.orEmpty(),
             selectedQualified = selected?.qualified == true,
+            wdttQualified = wdtt.qualified,
             allowInitialWdttPin = initialObservation && sample.lastSwitchReason != "failover succeeded",
             // lastSwitchReason is the core's *last* reason and remains set after the event.
             // Only treat it as a fresh failover when this sample observed a new selection event;

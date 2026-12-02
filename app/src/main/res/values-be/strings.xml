@@ -955,7 +955,7 @@
     <string name="route_profile_rules">Правілы (%d)</string>
     <string name="route_profile_title">Профіль маршрута</string>
     <string name="route_profile_url">URL</string>
-    <string name="route_profile_url_hint">https://… (спасылка throne://route, base64 або JSON)</string>
+    <string name="route_profile_url_hint">https://… (спасылка OnlineSeti route, base64 або JSON)</string>
     <string name="route_profiles">Прафілі маршрутызацыі</string>
     <string name="route_profiles_sum">Ствараць, рэдагаваць, імпартаваць і спампоўваць профілі маршрутызацыі</string>
     <string name="route_proxy">Проксі</string>
