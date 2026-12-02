@@ -1,3 +1,7 @@
+OnlineSeti VPN 0.1.62
+
+- WDTT Plus now creates VK call links through the linked account before requesting TURN credentials, instead of passing the profile's anonymous hashes.
+
 OnlineSeti VPN 0.1.61
 
 - Сессия аккаунта VK для WDTT Plus сохраняет тот же User-Agent, с которым выполнялась привязка. Это помогает пройти подтверждение звонка в рамках той же сессии устройства.

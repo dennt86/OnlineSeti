@@ -2,6 +2,7 @@ package app.qthrone.mobile.bg.carrier
 
 import app.qthrone.mobile.outbound.types.Qwdtt
 import app.qthrone.mobile.outbound.types.Socks
+import app.qthrone.mobile.outbound.json.JsonArray
 import java.net.ServerSocket
 import java.net.DatagramSocket
 import java.net.InetAddress
@@ -31,14 +32,20 @@ class CarrierPlan private constructor(
             val loopback=InetAddress.getByName("127.0.0.1")
             val credentials=CarrierBridgeCredentials.fresh()
             return ServerSocket(0,1,loopback).use { tcp -> DatagramSocket(0,loopback).use { udp ->
-                CarrierPlan(profileId,profile.carrierKind,tcp.localPort,key,credentials,
-                    runtimeProfile.privateConfig(tcp.localPort,udp.localPort,credentials).also {
+                val privateConfig=runtimeProfile.privateConfig(tcp.localPort,udp.localPort,credentials).also {
                         if(profile is Qwdtt && profile.type=="qwdtt" && profile.hashSource=="auto") it["vk_auth"]="account"
                         if(profile is app.qthrone.mobile.outbound.types.WdttPlus &&
                             VkRelayAccount.linked() && !VkRelayAccount.needsRelink()) {
+                            // WDTT Plus was still sending the profile's anonymous hashes here.
+                            // Create account-bound VK calls first, then ask its client to retrieve
+                            // TURN credentials for those call links using the linked WebView session.
+                            val accountHashes=VkRelayAccount.hashes(((profile.workers+26)/27).coerceIn(1,4))
+                            it["hashes"]=JsonArray.of(*accountHashes.toTypedArray())
+                            it.obj("start")["vk_hashes"]=accountHashes.joinToString(",")
                             it.obj("start")["vk_auth"]="account"
                         }
-                    }.toCompact())
+                    }
+                CarrierPlan(profileId,profile.carrierKind,tcp.localPort,key,credentials,privateConfig.toCompact())
             } }
         }
     }
