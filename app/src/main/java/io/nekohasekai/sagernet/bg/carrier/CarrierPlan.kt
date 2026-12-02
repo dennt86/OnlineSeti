@@ -21,10 +21,21 @@ class CarrierPlan private constructor(
             val identity=(profile as app.qthrone.mobile.outbound.Outbound).exportToJson().also { it.remove("name");it.remove("tag") }.toCompact()
             val key=java.security.MessageDigest.getInstance("SHA-256").digest(identity.toByteArray()).joinToString("") { "%02x".format(it.toInt() and 255) }
             CarrierPool.activePlan(key)?.let { return it }
+            val wdttPlus=profile as? app.qthrone.mobile.outbound.types.WdttPlus
+            val autoJs=wdttPlus?.vkAuthMode=="auto_js"
+            if(wdttPlus!=null && (autoJs || profile.hashSource=="auto")) {
+                val entity=app.qthrone.mobile.database.ProfileManager.getProfile(profileId)
+                val group=entity?.let { app.qthrone.mobile.database.GroupRepo.get(it.groupId) }
+                val account=VkRelayAccount.uiInfo()
+                require(autoJs && VkAutoJsPolicy.available(group,account.linked,account.needsRelink)) {
+                    "WDTT Plus Auto JS требует профиль из действующей подписки и привязанный VK-аккаунт"
+                }
+            }
             val runtimeProfile = if(profile is Qwdtt && profile.hashSource == "auto") {
                 val copy = app.qthrone.mobile.outbound.OutboundFactory.newByType(profile.type) as Qwdtt
                 check(copy.parseFromJson(profile.exportToJson()))
-                // Calls come from the qWDTT account binding; one hash serves 27 workers.
+                // qWDTT keeps its account-generated hash behavior. WDTT Plus creates hashes only
+                // when Auto JS is explicitly enabled on an eligible subscription profile.
                 copy.hashes = profile.hashes.ifEmpty { VkRelayAccount.hashes(((profile.workers+26)/27).coerceIn(1,4)) }
                 copy.hashSource = "manual"
                 copy
@@ -34,12 +45,9 @@ class CarrierPlan private constructor(
             return ServerSocket(0,1,loopback).use { tcp -> DatagramSocket(0,loopback).use { udp ->
                 val privateConfig=runtimeProfile.privateConfig(tcp.localPort,udp.localPort,credentials).also {
                         if(profile is Qwdtt && profile.type=="qwdtt" && profile.hashSource=="auto") it["vk_auth"]="account"
-                        if(profile is app.qthrone.mobile.outbound.types.WdttPlus &&
-                            VkRelayAccount.linked() && !VkRelayAccount.needsRelink()) {
-                            // WDTT Plus was still sending the profile's anonymous hashes here.
-                            // Create account-bound VK calls first, then ask its client to retrieve
-                            // TURN credentials for those call links using the linked WebView session.
-                            val accountHashes=VkRelayAccount.hashes(((profile.workers+26)/27).coerceIn(1,4))
+                        if(profile is app.qthrone.mobile.outbound.types.WdttPlus && autoJs) {
+                            val accountHashes=if(profile.hashSource=="auto") (runtimeProfile as? Qwdtt)?.hashes.orEmpty() else profile.hashes
+                            require(accountHashes.isNotEmpty()) { "Добавьте в профиль хэши звонков VK, созданные клиентом" }
                             it["hashes"]=JsonArray.of(*accountHashes.toTypedArray())
                             it.obj("start")["vk_hashes"]=accountHashes.joinToString(",")
                             it.obj("start")["vk_auth"]="account"

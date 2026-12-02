@@ -181,6 +181,7 @@ internal object SubscriptionRefresh {
                     if(incoming is app.qthrone.mobile.outbound.types.Qwdtt && previous is app.qthrone.mobile.outbound.types.Qwdtt) {
                         incoming.deviceId=previous.deviceId
                         incoming.hashSource=previous.hashSource
+                        incoming.vkAuthMode=previous.vkAuthMode
                         SagerDatabase.proxyDao.updateOutbound(oldId,newEnt.type,newEnt.name,incoming.exportToJson().toCompact())
                     } else if(incoming is app.qthrone.mobile.outbound.types.OlcRtc && previous is app.qthrone.mobile.outbound.types.OlcRtc) {
                         incoming.deviceId=previous.deviceId

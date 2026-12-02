@@ -1,3 +1,9 @@
+OnlineSeti VPN 0.1.63
+
+- Для WDTT Plus добавлен режим Auto JS с авторизацией через привязанный VK-аккаунт.
+- Auto JS доступен только для профилей из действующей подписки; для остальных профилей сохраняется анонимный режим.
+- При обновлении подписки настройки VK-авторизации профиля сохраняются.
+
 OnlineSeti VPN 0.1.62
 
 - WDTT Plus now creates VK call links through the linked account before requesting TURN credentials, instead of passing the profile's anonymous hashes.

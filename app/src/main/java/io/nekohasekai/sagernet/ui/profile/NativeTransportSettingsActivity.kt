@@ -40,6 +40,13 @@ class NativeTransportSettingsActivity : ProfileSettingsActivity<Outbound>() {
         hashCheckJob?.cancel();hashCheckJob=null
     }
 
+    private fun autoJsAvailable(): Boolean {
+        if (!::editingOutbound.isInitialized || editingOutbound.type != "wdttplus") return false
+        val account=app.qthrone.mobile.bg.carrier.VkRelayAccount.uiInfo()
+        return app.qthrone.mobile.bg.carrier.VkAutoJsPolicy.available(
+            app.qthrone.mobile.database.GroupRepo.get(DataStore.editingGroup),account.linked,account.needsRelink)
+    }
+
     override fun onStop() {
         stopHashCheck()
         resetHashResults?.invoke()
@@ -60,7 +67,8 @@ class NativeTransportSettingsActivity : ProfileSettingsActivity<Outbound>() {
 
     override fun Outbound.init() {
         if(this is app.qthrone.mobile.outbound.types.Qwdtt && type in listOf("qwdtt","wdttplus") && DataStore.editingId == 0L && !hashSourceChosen) {
-            hashSource = DataStore.configurationStore.getString(app.qthrone.mobile.bg.carrier.VkRelayAccount.DEFAULT_SOURCE,"manual") ?: "manual"
+            val requested=DataStore.configurationStore.getString(app.qthrone.mobile.bg.carrier.VkRelayAccount.DEFAULT_SOURCE,"manual") ?: "manual"
+            hashSource=if(type=="wdttplus" && requested=="auto" && !autoJsAvailable()) "manual" else requested
         }
         document = exportToJson().copy()
         fields.clear()
@@ -121,7 +129,7 @@ class NativeTransportSettingsActivity : ProfileSettingsActivity<Outbound>() {
         write(document)
         val order = when(type) {
             "qwdtt" -> listOf("name","server","server_port","mode","password","hash_source") + (1..4).map { "hash_$it" } + listOf("raw_port","workers","turn_tcp","vk_anon_path","captcha_mode","obfs","go_dns","device_id")
-            "wdttplus" -> listOf("name","server","server_port","wg_port","local_port","password","hash_source") + (1..4).map { "hash_$it" } + listOf("workers","captcha_mode","device_id")
+            "wdttplus" -> listOf("name","server","server_port","wg_port","local_port","password","hash_source","vk_auth_mode") + (1..4).map { "hash_$it" } + listOf("workers","captcha_mode","device_id")
             "openflux" -> listOf("name","secret") + openFluxKinds.map { "transport_$it" } + listOf("context")
             "dnstt" -> listOf("name","domain","pubkey","resolvers") + backendFields
             "vaydns" -> listOf("name","domain","pubkey","resolvers","record_type","dnstt_compat","clientid_size","idle_timeout","keepalive") + backendFields
@@ -164,6 +172,9 @@ class NativeTransportSettingsActivity : ProfileSettingsActivity<Outbound>() {
 
     override fun Outbound.serialize() {
         val result = document.copy()
+        if(type=="wdttplus" && DataStore.profileCacheStore.getString(cache("vk_auth_mode"))=="auto_js") {
+            check(autoJsAvailable()) { "Auto JS доступен только для действующей подписки после привязки VK-аккаунта" }
+        }
         for ((path, original) in fields) {
             if(path.startsWith("transport_") || path=="backend_type" || (path.startsWith("hash_") && path != "hash_source")) continue
             val parts = path.split('.')
@@ -236,7 +247,7 @@ class NativeTransportSettingsActivity : ProfileSettingsActivity<Outbound>() {
         preferenceScreen = preferenceManager.createPreferenceScreen(requireContext())
         val labels = mapOf("tag" to "Название", "name" to "Название", "server" to "Адрес сервера",
             "server_port" to "Порт сервера", "password" to "Пароль", "hashes" to "Хэши VK",
-            "hash_source" to "Источник хешей", "workers" to "Воркеры", "turn_tcp" to "Транспорт TURN", "mode" to "Режим",
+            "hash_source" to "Источник хешей", "vk_auth_mode" to "Авторизация VK", "workers" to "Воркеры", "turn_tcp" to "Транспорт TURN", "mode" to "Режим",
             "raw_port" to "Порт RAW", "wg_port" to "Порт WG", "local_port" to "Локальный порт", "obfs" to "Маскировка", "go_dns" to "DNS VK",
             "device_id" to "Идентификатор устройства", "vk_anon_path" to "Авторизация VK", "captcha_mode" to "Режим капчи",
             "secret" to "Секрет", "context" to "Контекст", "codec" to "Кодек",
@@ -257,7 +268,7 @@ class NativeTransportSettingsActivity : ProfileSettingsActivity<Outbound>() {
             "sessionsDir" to "Каталог сессий", "accessKey" to "Access Key", "secretKey" to "Secret Key",
             "pollIntervalMs" to "Опрос хранилища, мс", "writeIntervalMs" to "Запись в хранилище, мс",
             "idleTimeoutSec" to "Тайм-аут простоя, с", "maxFileSizeBytes" to "Наибольший объект, байт")
-        val choices = mapOf("hash_source" to listOf("manual","auto"),"mode" to listOf("raw","wg"), "obfs" to listOf("audio","video"),
+        val choices = mapOf("hash_source" to listOf("manual","auto"),"vk_auth_mode" to listOf("anonymous","auto_js"),"mode" to listOf("raw","wg"), "obfs" to listOf("audio","video"),
             "vk_anon_path" to listOf("vkcalls","legacy"), "captcha_mode" to listOf("auto","wv","rjs"),
             "provider" to listOf("jitsi","telemost","wbstream"),
             "transport" to listOf("datachannel","vp8channel","seichannel","videochannel"),
@@ -268,7 +279,7 @@ class NativeTransportSettingsActivity : ProfileSettingsActivity<Outbound>() {
             "method" to listOf("chacha20-ietf-poly1305","aes-256-gcm","aes-128-gcm"))
         val captions=mapOf("backend_type" to listOf("SOCKS5","SSH","Shadowsocks"),"record_type" to app.qthrone.mobile.outbound.types.DnsTunnel.RECORD_TYPES.map { it.uppercase() },
             "congestion_control" to listOf("BBR","DCUBIC"),"encryption" to listOf("Нет","XOR","ChaCha20","AES-128-GCM","AES-192-GCM","AES-256-GCM"),"hash_source" to listOf("Вручную","Авто"),"mode" to listOf("RAW","WG"),"turn_tcp" to listOf("UDP","TCP"),
-            "vk_anon_path" to listOf("Звонок VK","Капча"),"captcha_mode" to listOf("Автоматически, с переходом в браузер","Окно браузера","Автоматически"),
+            "vk_auth_mode" to listOf("Анонимно","Auto JS (аккаунт VK)"),"vk_anon_path" to listOf("Звонок VK","Капча"),"captcha_mode" to listOf("Автоматически, с переходом в браузер","Окно браузера","Автоматически"),
             "provider" to listOf("Jitsi","Телемост","WBStream"),"obfs" to listOf("Аудио","Видео"))
         val editors=linkedMapOf<String,Preference>()
         val checkButton=Preference(requireContext()).apply {
@@ -280,6 +291,11 @@ class NativeTransportSettingsActivity : ProfileSettingsActivity<Outbound>() {
             checkButton.isVisible=!automatic
             checkButton.isEnabled=hashCheck!=null || fields.keys.any { it.startsWith("hash_") && it!="hash_source" && !DataStore.profileCacheStore.getString(cache(it)).isNullOrBlank() }
             editors["raw_port"]?.isEnabled=DataStore.profileCacheStore.getString(cache("mode"))!="wg"
+            editors["vk_auth_mode"]?.apply {
+                isEnabled=autoJsAvailable()
+                summary=if(isEnabled) "Создание звонка и получение TURN-реквизитов через привязанный VK-аккаунт"
+                    else "Доступно для действующей подписки после привязки VK-аккаунта в настройках"
+            }
             if(editingOutbound.type in listOf("qwdtt","wdttplus")) {
                 val count=editors.keys.filter { it.startsWith("hash_") && it != "hash_source" }.map { DataStore.profileCacheStore.getString(cache(it))?.trim().orEmpty() }.filter { it.isNotEmpty() }.distinct().size.coerceAtLeast(1)
                 val max=if(automatic || editingOutbound.type=="wdttplus") 108 else (count*27).coerceAtMost(108)
@@ -308,7 +324,8 @@ class NativeTransportSettingsActivity : ProfileSettingsActivity<Outbound>() {
                     setOnPreferenceChangeListener { _, next -> DataStore.profileCacheStore.putString(cache(path), next.toString()); true }
                 }
                 choices.containsKey(key) || key=="workers" -> SimpleMenuPreference(requireContext()).apply {
-                    if(key == "hash_source") optionEnabled = { index -> index != 1 || (editingOutbound.type in listOf("qwdtt","wdttplus") && app.qthrone.mobile.bg.carrier.VkRelayAccount.linked() && !app.qthrone.mobile.bg.carrier.VkRelayAccount.needsRelink()) }
+                    if(key == "hash_source") optionEnabled = { index -> index != 1 || (editingOutbound.type in listOf("qwdtt","wdttplus") && app.qthrone.mobile.bg.carrier.VkRelayAccount.linked() && !app.qthrone.mobile.bg.carrier.VkRelayAccount.needsRelink() && (editingOutbound.type != "wdttplus" || autoJsAvailable())) }
+                    if(key == "vk_auth_mode") optionEnabled = { index -> index != 1 || autoJsAvailable() }
                     entryValues = (choices[key] ?: listOf("9")).toTypedArray()
                     entries = (captions[key] ?: choices[key] ?: listOf("9")).toTypedArray()
                     this.value=DataStore.profileCacheStore.getString(cache(path))
@@ -355,6 +372,8 @@ class NativeTransportSettingsActivity : ProfileSettingsActivity<Outbound>() {
                 // A full VK call link pasted into a hash field keeps only its hash, as in the original apps.
                 val text=if(path.startsWith("hash_") && path!="hash_source") VkCallHash.strip(next.toString()) else next.toString()
                 if(key == "hash_source" && text == "auto" && (editingOutbound.type !in listOf("qwdtt","wdttplus") || !app.qthrone.mobile.bg.carrier.VkRelayAccount.linked() || app.qthrone.mobile.bg.carrier.VkRelayAccount.needsRelink())) return@setOnPreferenceChangeListener false
+                if(key == "hash_source" && text == "auto" && editingOutbound.type == "wdttplus" && !autoJsAvailable()) return@setOnPreferenceChangeListener false
+                if(key == "vk_auth_mode" && text == "auto_js" && !autoJsAvailable()) return@setOnPreferenceChangeListener false
                 val range=optionLimits[path.removePrefix("options.")]
                 if(value is Number && text.toLongOrNull()==null) return@setOnPreferenceChangeListener false
                 if(range!=null && text.toIntOrNull()?.let { it in range }!=true) return@setOnPreferenceChangeListener false

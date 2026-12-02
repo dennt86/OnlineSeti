@@ -24,6 +24,8 @@ open class Qwdtt : Outbound("qwdtt"), app.qthrone.mobile.bg.carrier.NativeCarrie
     var goDns="yandex"
     var vkAnonPath="vkcalls"
     var captchaMode="auto"
+    /** WDTT Plus account authorization is a local profile choice, never shared with subscriptions. */
+    var vkAuthMode="anonymous"
     var deviceId=UUID.randomUUID().toString()
     var deviceIdProvided=false
     /** Same remote endpoint as privateConfig/CarrierPool, including RAW's separate port. */
@@ -54,6 +56,7 @@ open class Qwdtt : Outbound("qwdtt"), app.qthrone.mobile.bg.carrier.NativeCarrie
         goDns=obj.string("go_dns").ifEmpty { "yandex" }
         vkAnonPath=obj.string("vk_anon_path").ifEmpty { "vkcalls" }
         captchaMode=obj.string("captcha_mode").ifEmpty { "auto" }
+        vkAuthMode=if(obj.string("vk_auth_mode")=="auto_js") "auto_js" else "anonymous"
         deviceIdProvided=obj.string("device_id").isNotEmpty()
         if(deviceIdProvided) deviceId=obj.string("device_id")
         return server.isNotEmpty() && serverPort in 1..65535 && rawPort in 1..65535 && mode in listOf("raw","wg")
@@ -88,8 +91,8 @@ open class Qwdtt : Outbound("qwdtt"), app.qthrone.mobile.bg.carrier.NativeCarrie
     override fun exportToJson()=jsonObjectOf("type" to type,"tag" to name,"server" to server,"server_port" to serverPort,
         "hash_source" to hashSource,"password" to password,"hashes" to JsonArray.of(*hashes.toTypedArray()),"mode" to mode,"raw_port" to rawPort,
         "workers" to workers,"turn_tcp" to turnTcp,"obfs" to obfs,"go_dns" to goDns,"device_id" to deviceId,
-        "vk_anon_path" to vkAnonPath,"captcha_mode" to captchaMode)
-    override fun exportIdentity()=exportToJson().also { it.remove("tag");it.remove("device_id");it.remove("hash_source") }
+        "vk_anon_path" to vkAnonPath,"captcha_mode" to captchaMode,"vk_auth_mode" to vkAuthMode)
+    override fun exportIdentity()=exportToJson().also { it.remove("tag");it.remove("device_id");it.remove("hash_source");it.remove("vk_auth_mode") }
     override fun exportToLink():String {
         val url=LinkBuilder("qwdtt");url.host="config";url.plusAsEscape=true
         url.addQueryItem("peer",Hosts.displayAddress(server,serverPort))
