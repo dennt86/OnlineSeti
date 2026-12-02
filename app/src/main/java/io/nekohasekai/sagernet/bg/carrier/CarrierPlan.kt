@@ -34,6 +34,10 @@ class CarrierPlan private constructor(
                 CarrierPlan(profileId,profile.carrierKind,tcp.localPort,key,credentials,
                     runtimeProfile.privateConfig(tcp.localPort,udp.localPort,credentials).also {
                         if(profile is Qwdtt && profile.type=="qwdtt" && profile.hashSource=="auto") it["vk_auth"]="account"
+                        if(profile is app.qthrone.mobile.outbound.types.WdttPlus &&
+                            VkRelayAccount.linked() && !VkRelayAccount.needsRelink()) {
+                            it.obj("start")["vk_auth"]="account"
+                        }
                     }.toCompact())
             } }
         }

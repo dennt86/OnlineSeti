@@ -1,20 +1,29 @@
 package app.qthrone.mobile.ui
 
 import android.os.Bundle
+import android.content.Intent
 import android.view.View
 import androidx.preference.Preference
 import androidx.preference.PreferenceFragmentCompat
 import app.qthrone.mobile.R
 import app.qthrone.mobile.database.DataStore
+import app.qthrone.mobile.bg.carrier.VkRelayAccount
 import app.qthrone.mobile.ktx.FixedLinearLayoutManager
 import app.qthrone.mobile.ktx.confirmAction
 import app.qthrone.mobile.ktx.triggerFullRestart
+import androidx.lifecycle.lifecycleScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 /**
  * The settings root: one entry per sub-screen (app.qthrone.mobile.ui.settings, opened by [SettingsFragment]),
  * the backup screen and the reset action.
  */
 open class SettingsPreferenceFragment(private val advanced: Boolean = false) : PreferenceFragmentCompat() {
+
+    private var vkAccountPreference: Preference? = null
+    private var vkAccountInfo: VkRelayAccount.UiInfo? = null
 
     override fun onCreateAnimator(transit: Int, enter: Boolean, nextAnim: Int): android.animation.Animator? =
         MobileScreenMotion.create(this, nextAnim)
@@ -26,6 +35,11 @@ open class SettingsPreferenceFragment(private val advanced: Boolean = false) : P
         app.qthrone.mobile.ui.MobileSettingsStyle.apply(this, view)
     }
 
+    override fun onResume() {
+        super.onResume()
+        refreshVkAccountSummary()
+    }
+
     override fun onCreatePreferences(savedInstanceState: Bundle?, rootKey: String?) {
         preferenceManager.preferenceDataStore = DataStore.configurationStore
         addPreferencesFromResource(if (advanced) R.xml.global_preferences else R.xml.qmobile_settings)
@@ -35,12 +49,37 @@ open class SettingsPreferenceFragment(private val advanced: Boolean = false) : P
         }
         findPreference<Preference>("qmobileUpdate")?.setOnPreferenceClickListener { startActivity(android.content.Intent(requireContext(),app.qthrone.mobile.update.UpdateActivity::class.java));true }
 
+        findPreference<Preference>("qmobileVkAccount")?.let { preference ->
+            vkAccountPreference = preference
+            preference.setOnPreferenceClickListener {
+                val info = vkAccountInfo
+                val intent = Intent(requireContext(), VkRelayActivity::class.java)
+                if (info == null || !info.linked || info.needsRelink) intent.putExtra("login", true)
+                startActivity(intent)
+                true
+            }
+        }
+
         findPreference<Preference>(KEY_BACKUP)!!.setOnPreferenceClickListener {
             (activity as? MainActivity)?.displayFragmentWithId(R.id.nav_tools)
             true
         }
 
 
+    }
+
+    private fun refreshVkAccountSummary() {
+        val preference = vkAccountPreference ?: return
+        lifecycleScope.launch {
+            val info = withContext(Dispatchers.IO) { VkRelayAccount.uiInfo() }
+            if (!isAdded || vkAccountPreference !== preference) return@launch
+            vkAccountInfo = info
+            preference.summary = when {
+                !info.linked -> "Не привязан · нажмите, чтобы войти в VK"
+                info.needsRelink -> "Нужно подтвердить привязку VK"
+                else -> "Привязан: ${info.displayName}"
+            }
+        }
     }
 
     private companion object {
