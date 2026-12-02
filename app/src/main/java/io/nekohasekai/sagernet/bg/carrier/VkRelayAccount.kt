@@ -56,6 +56,9 @@ object VkRelayAccount {
         val cookies=read().optJSONObject("cookies") ?: return emptyMap()
         return cookies.keys().asSequence().associateWith { cookies.optString(it) }
     }
+    /** Keep VK's device-bound web session on the same client fingerprint used when it was linked. */
+    fun sessionUserAgent(): String = read().optString("userAgent").takeIf { it.isNotBlank() }
+        ?: "Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36"
     @Synchronized fun linkSession(cookies: Map<String,String>, userAgent: String) {
         require(cookies.values.any { value -> value.split(';').any { it.trim().startsWith("remixsid=") && it.substringAfter('=').isNotBlank() } })
         val previous=read()
