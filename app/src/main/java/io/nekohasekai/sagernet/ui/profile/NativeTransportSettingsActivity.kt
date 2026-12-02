@@ -42,9 +42,15 @@ class NativeTransportSettingsActivity : ProfileSettingsActivity<Outbound>() {
 
     private fun autoJsAvailable(): Boolean {
         if (!::editingOutbound.isInitialized || editingOutbound.type != "wdttplus") return false
-        val account=app.qthrone.mobile.bg.carrier.VkRelayAccount.uiInfo()
-        return app.qthrone.mobile.bg.carrier.VkAutoJsPolicy.available(
-            app.qthrone.mobile.database.GroupRepo.get(DataStore.editingGroup),account.linked,account.needsRelink)
+        // This is queried while constructing and refreshing Preferences. A stale group row or a
+        // temporarily unavailable encrypted VK session must disable Auto JS, not abort the whole
+        // PreferenceFragment (which otherwise leaves a half-built editor on screen).
+        return runCatching {
+            val account=app.qthrone.mobile.bg.carrier.VkRelayAccount.uiInfo()
+            app.qthrone.mobile.bg.carrier.VkAutoJsPolicy.available(
+                app.qthrone.mobile.database.GroupRepo.get(DataStore.editingGroup),account.linked,account.needsRelink)
+        }.onFailure { app.qthrone.mobile.ktx.Logs.e("Unable to check WDTT Plus Auto JS eligibility",it) }
+            .getOrDefault(false)
     }
 
     override fun onStop() {
