@@ -85,10 +85,8 @@ object VkRelayAccount {
         check(session.optString("authClient") == "qwdtt-account-turn" && linked()) {
             "Привяжите VK-аккаунт заново для Auto JS"
         }
-        if (session.optLong("expires") > System.currentTimeMillis() + 60_000) {
-            return session.optString("token").takeIf { it.isNotBlank() }
-                ?: error("В привязанном VK-аккаунте нет токена; перепривяжите аккаунт")
-        }
+        val cached = session.optString("token").takeIf { it.isNotBlank() }
+        if (cached != null && session.optLong("expires") > System.currentTimeMillis() + 60_000) return cached
         val refreshed=refreshToken(session)?.takeIf { it.isNotBlank() }
         if(refreshed!=null) return@synchronized refreshed
         // The VK WebView shares the device-bound session cookies saved at link time. Use

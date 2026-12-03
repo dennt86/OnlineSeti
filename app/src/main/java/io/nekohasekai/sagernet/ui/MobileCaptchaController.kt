@@ -76,7 +76,7 @@ class MobileCaptchaController(private val host: FragmentActivity): AutoCloseable
     }
     @SuppressLint("SetJavaScriptEnabled")
     private fun show(id: String,url: String,turn: Boolean=false,oauthState: String?=null,automatic: Boolean=false,client: String="qwdtt") {
-        val plus=client=="wdttplus"
+        val plus=client=="wdttplus" || client.startsWith("wdttplus_")
         if(app.qthrone.mobile.bg.carrier.CarrierUiRequests.pending()?.getStringExtra("id")!=id) return
         val previousSheet=dialog
         cleanupWeb?.invoke()
@@ -87,7 +87,7 @@ class MobileCaptchaController(private val host: FragmentActivity): AutoCloseable
         dialog=sheet
         val body=LinearLayout(host).apply { orientation=LinearLayout.VERTICAL;setBackgroundColor(MobilePalette.surface) }
         val header=LinearLayout(host).apply { gravity=android.view.Gravity.CENTER_VERTICAL }
-        header.addView(TextView(host).apply { text=if(turn || oauthState!=null) "VK · qWDTT" else "VK · Captcha";textSize=19f;setTextColor(MobilePalette.text);setPadding(24,20,24,20) },LinearLayout.LayoutParams(0,-2,1f))
+        header.addView(TextView(host).apply { text=if(turn || oauthState!=null) if(plus) "VK · WDTT Plus" else "VK · qWDTT" else "VK · Captcha";textSize=19f;setTextColor(MobilePalette.text);setPadding(24,20,24,20) },LinearLayout.LayoutParams(0,-2,1f))
         header.addView(android.widget.ImageButton(host).apply {
             setImageResource(app.qthrone.mobile.R.drawable.ic_navigation_close)
             imageTintList=android.content.res.ColorStateList.valueOf(MobilePalette.accent(host))

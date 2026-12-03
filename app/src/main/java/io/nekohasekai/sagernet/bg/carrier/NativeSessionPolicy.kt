@@ -56,6 +56,9 @@ internal object NativeSessionPolicy {
             a.string("peer")==b.string("peer") && a.string("device_id")==b.string("device_id")
     }
     fun startupFailure(line:String):String? = when {
+        line.contains("ANON_BLOCKED",ignoreCase=true) ||
+            line.contains("VK account token is missing",ignoreCase=true) ->
+            "VK отклонил анонимный вход для WDTT Plus. Привяжите VK-аккаунт и повторите подключение"
         line.contains("FATAL_AUTH:") -> "Сервер отклонил авторизацию: проверьте пароль, привязку устройства и срок доступа"
         line.contains("FATAL_PROTOCOL:") -> "Сервер отклонил несовместимый протокол подключения"
         else -> null

@@ -843,6 +843,7 @@ class BaseService {
                         failRunner(getString(R.string.wdttplus_mobile_network_required))
                         return@launch
                     }
+                    prepareWdttPlusAccount(profile)
                     moe.matsuri.nb4a.utils.CoreLog.write("[Info] Preparing profile ${profile.id}; protocol=${profile.type}; mode=${DataStore.serviceMode}")
                     proxy.init()
                     moe.matsuri.nb4a.utils.CoreLog.write("[Info] Profile ${profile.id} configuration and assets ready; starting core")
@@ -893,5 +894,46 @@ class BaseService {
             }
         }
     }
+
+        /**
+         * Auto JS needs an account token before the native process asks VK for TURN credentials.
+         * Resolve it only during an explicit VPN start, never while building latency-test configs.
+         */
+        private suspend fun prepareWdttPlusAccount(profile: ProxyEntity) {
+            if (!WdttPlusNetworkPolicy.isCellularDefault()) return
+            val wdttProfile = when (profile.type) {
+                "wdttplus" -> profile
+                "autoselector" -> {
+                    val selector = profile.outbound as? app.qthrone.mobile.outbound.types.AutoSelector
+                        ?: return
+                    ProfileManager.members(selector.gid).firstOrNull { candidate ->
+                        candidate.type == "wdttplus" &&
+                            app.qthrone.mobile.bg.carrier.CarrierPlan.requiresAutoJsToken(candidate.outbound)
+                    } ?: return
+                }
+                else -> return
+            }
+            if (!app.qthrone.mobile.bg.carrier.CarrierPlan.requiresAutoJsToken(wdttProfile.outbound)) return
+            val vkAccount = app.qthrone.mobile.bg.carrier.VkRelayAccount.uiInfo()
+            if (!app.qthrone.mobile.bg.carrier.VkAutoJsPolicy.available(
+                    GroupRepo.get(wdttProfile.groupId), vkAccount.linked, vkAccount.needsRelink,
+                )) return
+            if (app.qthrone.mobile.bg.carrier.VkRelayAccount.cachedAccessTokenForAutoJs() != null) return
+            try {
+                withContext(Dispatchers.IO) {
+                    app.qthrone.mobile.bg.carrier.VkRelayAccount.accessTokenForAutoJs()
+                }
+                moe.matsuri.nb4a.utils.CoreLog.write("[Info] WDTT Plus VK account token is ready")
+            } catch (error: CancellationException) {
+                throw error
+            } catch (error: Throwable) {
+                if (profile.type != "autoselector") throw error
+                // The selector still has normal transports to start. WDTT Plus will remain
+                // unavailable until the account is linked, but must not take down the selector.
+                moe.matsuri.nb4a.utils.CoreLog.write(
+                    "[Warning] AutoSelector could not prepare the WDTT Plus VK account; continuing with other profiles",
+                )
+            }
+        }
 
 }

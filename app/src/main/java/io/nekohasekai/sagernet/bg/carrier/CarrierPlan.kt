@@ -17,6 +17,11 @@ class CarrierPlan private constructor(
         it.username=credentials.username;it.password=credentials.password
     }
     companion object {
+        /** True when a WDTT Plus profile must have the linked VK account token before native startup. */
+        fun requiresAutoJsToken(profile: app.qthrone.mobile.outbound.Outbound): Boolean =
+            profile is app.qthrone.mobile.outbound.types.WdttPlus &&
+                (profile.vkAuthMode == "auto_js" || profile.hashSource == "auto")
+
         fun qwdtt(profileId:Long, profile:NativeCarrier):CarrierPlan {
             val identity=(profile as app.qthrone.mobile.outbound.Outbound).exportToJson().also { it.remove("name");it.remove("tag") }.toCompact()
             val key=java.security.MessageDigest.getInstance("SHA-256").digest(identity.toByteArray()).joinToString("") { "%02x".format(it.toInt() and 255) }
@@ -24,7 +29,7 @@ class CarrierPlan private constructor(
             val wdttPlus=profile as? app.qthrone.mobile.outbound.types.WdttPlus
             // Older profiles may have automatic account-created hashes saved while auth mode
             // was still anonymous. Auto hashes are inherently an account-backed flow for WDTT+.
-            val autoJs=wdttPlus!=null && (wdttPlus.vkAuthMode=="auto_js" || wdttPlus.hashSource=="auto")
+            val autoJs=wdttPlus!=null && requiresAutoJsToken(wdttPlus)
             if(wdttPlus!=null && (autoJs || profile.hashSource=="auto")) {
                 val entity=app.qthrone.mobile.database.ProfileManager.getProfile(profileId)
                 val group=entity?.let { app.qthrone.mobile.database.GroupRepo.get(it.groupId) }
