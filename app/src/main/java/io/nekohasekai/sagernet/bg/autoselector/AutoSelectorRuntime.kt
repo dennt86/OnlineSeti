@@ -221,7 +221,8 @@ object AutoSelectorRuntime {
         launchPending {
             // Wait for Android to finish the handover. A live recheck is not enough: the running
             // core keeps the member list from the old network (and a Wi-Fi build has no WDTT Plus
-            // member at all). Rebuilding the selector is required to apply the new network policy.
+            // member at all). Clear and refresh network-dependent measurements before rebuilding,
+            // so the new selector doesn't inherit the previous uplink's profile ordering.
             delay(600L)
             if (service.data.state != BaseService.State.Connected || DataStore.selectedProxy != target) return@launchPending
             val activeRun = synchronized(lock) {
@@ -230,6 +231,9 @@ object AutoSelectorRuntime {
                 Logs.i("[Auto selector] Uplink changed while selector is not attached yet; normal service recovery will rebuild it.")
                 return@launchPending
             }
+            AutoSelectorProfiles.clearNetworkDependentResults(memberProfileIds)
+            Logs.i("[Auto selector] Rechecking ${memberProfileIds.size} profiles on the new uplink before rebuilding.")
+            measure(service, target, memberProfileIds)
             if (claim() && current() === activeRun && service.data.state == BaseService.State.Connected &&
                 DataStore.selectedProxy == target
             ) {
