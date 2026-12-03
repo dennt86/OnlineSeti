@@ -448,8 +448,22 @@ class BaseService {
                 }
 
                 try {
-                    data.connectingJob?.cancelAndJoin() // ensure stop connecting first
-                    data.networkChangeJob?.cancel();data.networkChangeJob=null
+                    val connectingJob = data.connectingJob
+                    connectingJob?.cancel()
+                    data.networkChangeJob?.cancel()
+                    data.networkChangeJob = null
+                    if (connectingJob != null && connectingJob.isActive) {
+                        // Proxy initialization may be waiting in a non-cooperative native call. Never
+                        // leave the service in Stopping forever: request cancellation, give it a short
+                        // grace period, then close the proxy below to release any pending native work.
+                        val joined = withTimeoutOrNull(2_000L) { connectingJob.join(); true } ?: false
+                        if (!joined) {
+                            Logs.w(
+                                "ServiceStopTrace serviceId=$serviceId proxyId=$proxyId " +
+                                    "stage=connecting-job-cancel timedOut=true; continuing cleanup"
+                            )
+                        }
+                    }
                 } catch (error: Throwable) {
                     recordCleanupFailure("connecting-job-cancel", error)
                 } finally {
