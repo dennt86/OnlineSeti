@@ -141,8 +141,8 @@ object VkRelayAccount {
             for(group in groups) GroupRepo.postReload(group)
         }
     }
-    /** Match CSQTTR's VK API OAuth application and scope used for Auto JS call creation. */
-    fun authorizeUrl(state: String): String = "https://oauth.vk.ru/authorize?client_id=7793118&scope=1073737727&redirect_uri=https%3A%2F%2Foauth.vk.ru%2Fblank.html&display=page&response_type=token&revoke=1&v=5.199&state=$state"
+    /** Match CSQTTR's token bootstrap exactly; the oauth.vk.com host is where its VK cookies live. */
+    fun authorizeUrl(state: String): String = "https://oauth.vk.com/authorize?client_id=7793118&display=mobile&redirect_uri=https%3A%2F%2Foauth.vk.ru%2Fblank.html&response_type=token&scope=1073737727&v=5.199&revoke=1&state=$state"
     fun link(token: String,user: String,expiresIn: Long,cookies: Map<String,String>,userAgent: String) {
         require(token.isNotBlank())
         require(cookies.values.any { value -> value.split(';').any { it.trim().startsWith("remixsid=") && it.substringAfter('=').isNotBlank() } })

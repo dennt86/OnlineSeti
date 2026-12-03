@@ -1,3 +1,7 @@
+OnlineSeti VPN 0.1.70
+
+- Исправлен адрес и режим получения токена VK для WDTT Plus Auto JS: запрос теперь повторяет поток CSQTTR через oauth.vk.com с мобильным отображением и redirect на oauth.vk.ru.
+
 OnlineSeti VPN 0.1.69
 
 - Исправлена авторизация VK для WDTT Plus Auto JS: используются OAuth-клиент, права и redirect, как в CSQTTR.
