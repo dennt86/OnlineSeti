@@ -28,6 +28,10 @@ class WdttPlus : Qwdtt() {
         val copy = obj.copy(); copy["type"] = "qwdtt"; copy.remove("mode"); copy.remove("raw_port"); copy.remove("turn_tcp")
         val requestedWorkers = if (obj.contains("workers")) obj.int("workers") else 18
         if (!super.parseFromJson(copy)) return false
+        // WDTT Plus subscription JSON usually omits the app-specific VK auth mode.
+        // Default those imports to the account flow; explicit "anonymous" remains
+        // respected, and CarrierPlan still enforces the subscription + linked-account policy.
+        if (!obj.contains("vk_auth_mode")) vkAuthMode = "auto_js"
         wgPort = if (obj.contains("wg_port")) obj.int("wg_port") else 56001
         localPort = if (obj.contains("local_port")) obj.int("local_port") else 9000
         maxWorkers = if (obj.contains("max_workers")) obj.int("max_workers") else 0

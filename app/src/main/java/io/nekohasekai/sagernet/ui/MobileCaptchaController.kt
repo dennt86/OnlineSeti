@@ -45,7 +45,7 @@ class MobileCaptchaController(private val host: FragmentActivity): AutoCloseable
                 }
                 if(intent.getBooleanExtra("turn",false)) {
                     if(!url.matches(Regex("[A-Za-z0-9_-]{16,512}"))) { reply(id,"error:invalid call hash");return }
-                    show(id,url,true);return
+                    show(id,url,true,client=intent.getStringExtra("client") ?: "qwdtt");return
                 }
                 if(!allowed(url)) { reply(id,"error:invalid captcha address");return }
                 show(id,url,automatic=intent.getBooleanExtra("automatic",false),client=intent.getStringExtra("client") ?: "qwdtt")
@@ -270,7 +270,9 @@ class MobileCaptchaController(private val host: FragmentActivity): AutoCloseable
         // In the original only an explicit close declines a visible captcha; back or a swipe does not.
         if(!automatic && !turn && oauthState==null) sheet.setCancelable(false)
         sheet.setContentView(body)
-        // qWDTT first tries an invisible join for 22 seconds, then opens its WebView.
+        // Automatic captcha attempts stay hidden. Account-backed TURN requests need the
+        // WebView immediately: it joins the stored call with the linked VK session and
+        // returns TURN credentials without waiting for a user confirmation dialog.
         if(automatic) {
             // A measured, attached WebView can execute VK's automatic challenge without
             // taking focus, receiving touches, or displaying a captcha sheet.
@@ -282,7 +284,7 @@ class MobileCaptchaController(private val host: FragmentActivity): AutoCloseable
                 android.view.ViewGroup.LayoutParams(host.resources.displayMetrics.widthPixels,
                     (host.resources.displayMetrics.heightPixels*.65f).toInt()))
             web.postDelayed(fallback,app.qthrone.mobile.bg.carrier.NativeCaptchaPolicy.automaticTimeout(client))
-        } else if(turn) web.postDelayed(fallback,22_000) else {
+        } else {
             if(oauthState==null) expiry.postDelayed(expire,app.qthrone.mobile.bg.carrier.NativeCaptchaPolicy.visibleTimeout(client))
             showOnResume=true
             if(host.lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.RESUMED)) sheet.show()

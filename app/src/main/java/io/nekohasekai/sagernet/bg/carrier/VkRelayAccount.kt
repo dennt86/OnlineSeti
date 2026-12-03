@@ -71,6 +71,19 @@ object VkRelayAccount {
     fun userId() = read().optString("user")
     fun displayName() = read().optString("name").ifBlank { "VK ID: ${userId()}" }
     fun avatarUrl() = read().optString("avatar")
+    /** Return a valid account token from encrypted storage, refreshing through the linked VK session. */
+    @Synchronized fun accessTokenForAutoJs(): String {
+        val session = read()
+        check(session.optString("authClient") == "qwdtt-account-turn" && linked()) {
+            "Привяжите VK-аккаунт заново для Auto JS"
+        }
+        if (session.optLong("expires") > System.currentTimeMillis() + 60_000) {
+            return session.optString("token").takeIf { it.isNotBlank() }
+                ?: error("В привязанном VK-аккаунте нет токена; перепривяжите аккаунт")
+        }
+        return refreshToken(session)?.takeIf { it.isNotBlank() }
+            ?: error("Не удалось обновить вход VK. Откройте экран привязки и подтвердите аккаунт")
+    }
     data class UiInfo(val linked: Boolean,val needsRelink: Boolean,val displayName: String)
     fun uiInfo(): UiInfo {
         val session=read()

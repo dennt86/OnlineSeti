@@ -52,7 +52,9 @@ class CarrierPlan private constructor(
                             require(accountHashes.isNotEmpty()) { "Добавьте в профиль хэши звонков VK, созданные клиентом" }
                             it["hashes"]=JsonArray.of(*accountHashes.toTypedArray())
                             it.obj("start")["vk_hashes"]=accountHashes.joinToString(",")
-                            it.obj("start")["vk_auth"]="account"
+                            val start=it.obj("start")
+                            start["vk_auth"]="auto_js"
+                            start["vk_access_token"]=VkRelayAccount.accessTokenForAutoJs()
                         }
                     }
                 CarrierPlan(profileId,profile.carrierKind,tcp.localPort,key,credentials,privateConfig.toCompact())
