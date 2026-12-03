@@ -41,7 +41,8 @@ class MobileCaptchaController(private val host: FragmentActivity): AutoCloseable
                 val tokenState=intent.getStringExtra("tokenState")
                 if(tokenState!=null) {
                     if(!allowed(url)) { reply(id,"error:invalid token address");return }
-                    show(id,url,oauthState=tokenState);return
+                    show(id,url,oauthState=tokenState,automatic=intent.getBooleanExtra("automatic",false),
+                        client=intent.getStringExtra("client") ?: "qwdtt");return
                 }
                 if(intent.getBooleanExtra("turn",false)) {
                     if(!url.matches(Regex("[A-Za-z0-9_-]{16,512}"))) { reply(id,"error:invalid call hash");return }
@@ -117,7 +118,7 @@ class MobileCaptchaController(private val host: FragmentActivity): AutoCloseable
             webChromeClient=android.webkit.WebChromeClient()
             android.webkit.CookieManager.getInstance().setAcceptThirdPartyCookies(this,true)
             if(turn || oauthState!=null) {
-                settings.userAgentString=if(turn) app.qthrone.mobile.bg.carrier.VkRelayAccount.sessionUserAgent()
+                settings.userAgentString=if(turn || (oauthState!=null && automatic)) app.qthrone.mobile.bg.carrier.VkRelayAccount.sessionUserAgent()
                     else app.qthrone.mobile.bg.carrier.VkRelayLogin.userAgent(android.webkit.WebSettings.getDefaultUserAgent(host),0)
             }
             val hook=if(turn) VkTurnScripts.INTERCEPTOR else CaptchaAutoScripts.intercept

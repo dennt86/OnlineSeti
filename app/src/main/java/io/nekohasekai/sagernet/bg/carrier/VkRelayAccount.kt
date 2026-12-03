@@ -25,6 +25,7 @@ object VkRelayAccount {
     const val DEFAULT_SOURCE = "vkRelayDefaultHashSource"
     private const val ALIAS = "qThrone.vk.relay"
     private val hashCreationLock = Any()
+    private val tokenRefreshLock = Any()
     private fun storage() = AtomicFile(File(app.noBackupFilesDir,"vk-relay-account"))
     private fun key(): SecretKey {
         val store = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
@@ -72,7 +73,7 @@ object VkRelayAccount {
     fun displayName() = read().optString("name").ifBlank { "VK ID: ${userId()}" }
     fun avatarUrl() = read().optString("avatar")
     /** Return a valid account token from encrypted storage, refreshing through the linked VK session. */
-    @Synchronized fun accessTokenForAutoJs(): String {
+    fun accessTokenForAutoJs(): String = synchronized(tokenRefreshLock) {
         val session = read()
         check(session.optString("authClient") == "qwdtt-account-turn" && linked()) {
             "Привяжите VK-аккаунт заново для Auto JS"
@@ -81,8 +82,19 @@ object VkRelayAccount {
             return session.optString("token").takeIf { it.isNotBlank() }
                 ?: error("В привязанном VK-аккаунте нет токена; перепривяжите аккаунт")
         }
-        return refreshToken(session)?.takeIf { it.isNotBlank() }
-            ?: error("Не удалось обновить вход VK. Откройте экран привязки и подтвердите аккаунт")
+        val refreshed=refreshToken(session)?.takeIf { it.isNotBlank() }
+        if(refreshed!=null) return@synchronized refreshed
+        // The VK WebView shares the device-bound session cookies saved at link time. Use
+        // its hidden OAuth flow as a fallback; do not hold this object's monitor while it
+        // runs, since the UI needs that monitor to read the encrypted cookie snapshot.
+        val webToken=VkTokenRequest.obtain(automatic=true,client="wdttplus_oauth")
+        if(webToken!=null) {
+            session.put("token",webToken.first)
+                .put("expires",if(webToken.second>0) System.currentTimeMillis()+webToken.second*1000 else Long.MAX_VALUE)
+            writeCurrent(session)
+            return@synchronized webToken.first
+        }
+        error("Не удалось обновить вход VK. Откройте приложение и повторите подключение")
     }
     data class UiInfo(val linked: Boolean,val needsRelink: Boolean,val displayName: String)
     fun uiInfo(): UiInfo {
@@ -129,7 +141,8 @@ object VkRelayAccount {
             for(group in groups) GroupRepo.postReload(group)
         }
     }
-    fun authorizeUrl(state: String): String = "https://oauth.vk.com/authorize?client_id=6287487&display=mobile&redirect_uri=https%3A%2F%2Foauth.vk.com%2Fblank.html&response_type=token&scope=messages&v=5.199&state=$state"
+    /** Match CSQTTR's VK API OAuth application and scope used for Auto JS call creation. */
+    fun authorizeUrl(state: String): String = "https://oauth.vk.ru/authorize?client_id=7793118&scope=1073737727&redirect_uri=https%3A%2F%2Foauth.vk.ru%2Fblank.html&display=page&response_type=token&revoke=1&v=5.199&state=$state"
     fun link(token: String,user: String,expiresIn: Long,cookies: Map<String,String>,userAgent: String) {
         require(token.isNotBlank())
         require(cookies.values.any { value -> value.split(';').any { it.trim().startsWith("remixsid=") && it.substringAfter('=').isNotBlank() } })
@@ -158,7 +171,9 @@ object VkRelayAccount {
             val request = Request.Builder().url(url)
                 .header("User-Agent",session.optString("userAgent"))
                 .header("Accept","text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8")
-            val header = VkRelayRequests.cookieHeader(cookies.keys().asSequence().associateWith { cookies.optString(it) })
+            val header = VkRelayRequests.cookieHeader(
+                cookies.keys().asSequence().associateWith { cookies.optString(it) },uri.host.orEmpty(),
+            )
             if(header.isNotBlank()) request.header("Cookie",header)
             val next = http.newCall(request.build()).execute().use { response ->
                 val location = response.header("Location")

@@ -14,7 +14,7 @@ import org.json.JSONObject
 
 /** qWDTT's WebView token fallback, only requested while creating new hashes. */
 internal object VkTokenRequest {
-    fun obtain(): Pair<String,Long>? {
+    fun obtain(automatic: Boolean=false,client: String="qwdtt"): Pair<String,Long>? {
         val id=UUID.randomUUID().toString()
         val done=CountDownLatch(1)
         val result=AtomicReference<Pair<String,Long>?>(null)
@@ -32,8 +32,8 @@ internal object VkTokenRequest {
         ContextCompat.registerReceiver(app,receiver,IntentFilter(app.packageName+".CAPTCHA_RESULT"),
             app.packageName+".SERVICE",null,ContextCompat.RECEIVER_NOT_EXPORTED)
         return try {
-            CarrierUiRequests.post(id,VkRelayAccount.authorizeUrl(id),tokenState=id)
-            if(done.await(5,TimeUnit.MINUTES)) result.get() else null
+            CarrierUiRequests.post(id,VkRelayAccount.authorizeUrl(id),tokenState=id,automatic=automatic,client=client)
+            if(done.await(if(automatic) NativeCaptchaPolicy.automaticTimeout(client) else 5*60_000L,TimeUnit.MILLISECONDS)) result.get() else null
         } finally {
             app.unregisterReceiver(receiver)
             CarrierUiRequests.clear(id)
