@@ -35,6 +35,7 @@ import app.qthrone.mobile.Key
 import app.qthrone.mobile.R
 import app.qthrone.mobile.SagerNet
 import app.qthrone.mobile.aidl.TrafficData
+import app.qthrone.mobile.bg.BaseService
 import app.qthrone.mobile.database.DataStore
 import app.qthrone.mobile.database.GroupRepo
 import app.qthrone.mobile.database.ProfileManager
