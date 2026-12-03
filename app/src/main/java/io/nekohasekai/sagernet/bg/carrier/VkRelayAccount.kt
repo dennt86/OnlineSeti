@@ -72,6 +72,13 @@ object VkRelayAccount {
     fun userId() = read().optString("user")
     fun displayName() = read().optString("name").ifBlank { "VK ID: ${userId()}" }
     fun avatarUrl() = read().optString("avatar")
+    /** Return only a currently usable cached token; config generation must never start OAuth. */
+    fun cachedAccessTokenForAutoJs(): String? {
+        val session = read()
+        if (session.optString("authClient") != "qwdtt-account-turn" || !linked()) return null
+        if (session.optLong("expires") <= System.currentTimeMillis() + 60_000) return null
+        return session.optString("token").takeIf { it.isNotBlank() }
+    }
     /** Return a valid account token from encrypted storage, refreshing through the linked VK session. */
     fun accessTokenForAutoJs(): String = synchronized(tokenRefreshLock) {
         val session = read()
