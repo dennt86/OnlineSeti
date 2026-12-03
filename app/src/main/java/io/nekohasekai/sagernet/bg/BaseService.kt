@@ -17,6 +17,9 @@ import app.qthrone.mobile.aidl.ISagerNetServiceCallback
 import app.qthrone.mobile.appwidget.Widgets
 import app.qthrone.mobile.bg.autoselector.AutoSelectorRuntime
 import app.qthrone.mobile.bg.autoselector.AutoSelectorProfiles
+import app.qthrone.mobile.bg.carrier.CarrierPlan
+import app.qthrone.mobile.bg.carrier.VkAutoJsPolicy
+import app.qthrone.mobile.bg.carrier.VkRelayAccount
 import app.qthrone.mobile.bg.proto.DeferredRuleSets
 import app.qthrone.mobile.bg.proto.LocalDnsFailedException
 import app.qthrone.mobile.bg.proto.ProxyInstance
@@ -32,6 +35,7 @@ import app.qthrone.mobile.database.ProxyEntity
 import app.qthrone.mobile.database.SagerDatabase
 import app.qthrone.mobile.ktx.*
 import app.qthrone.mobile.outbound.json.jsonObjectOf
+import app.qthrone.mobile.outbound.types.AutoSelector
 import app.qthrone.mobile.utils.DefaultNetworkListener
 import app.qthrone.mobile.utils.NetworkRecoveryPolicy
 import app.qthrone.mobile.utils.PlatformNotifications
@@ -893,8 +897,6 @@ class BaseService {
                 }
             }
         }
-    }
-
         /**
          * Auto JS needs an account token before the native process asks VK for TURN credentials.
          * Resolve it only during an explicit VPN start, never while building latency-test configs.
@@ -904,24 +906,24 @@ class BaseService {
             val wdttProfile = when (profile.type) {
                 "wdttplus" -> profile
                 "autoselector" -> {
-                    val selector = profile.outbound as? app.qthrone.mobile.outbound.types.AutoSelector
+                    val selector = profile.outbound as? AutoSelector
                         ?: return
                     ProfileManager.members(selector.gid).firstOrNull { candidate ->
                         candidate.type == "wdttplus" &&
-                            app.qthrone.mobile.bg.carrier.CarrierPlan.requiresAutoJsToken(candidate.outbound)
+                            CarrierPlan.requiresAutoJsToken(candidate.outbound)
                     } ?: return
                 }
                 else -> return
             }
-            if (!app.qthrone.mobile.bg.carrier.CarrierPlan.requiresAutoJsToken(wdttProfile.outbound)) return
-            val vkAccount = app.qthrone.mobile.bg.carrier.VkRelayAccount.uiInfo()
-            if (!app.qthrone.mobile.bg.carrier.VkAutoJsPolicy.available(
+            if (!CarrierPlan.requiresAutoJsToken(wdttProfile.outbound)) return
+            val vkAccount = VkRelayAccount.uiInfo()
+            if (!VkAutoJsPolicy.available(
                     GroupRepo.get(wdttProfile.groupId), vkAccount.linked, vkAccount.needsRelink,
                 )) return
-            if (app.qthrone.mobile.bg.carrier.VkRelayAccount.cachedAccessTokenForAutoJs() != null) return
+            if (VkRelayAccount.cachedAccessTokenForAutoJs() != null) return
             try {
                 withContext(Dispatchers.IO) {
-                    app.qthrone.mobile.bg.carrier.VkRelayAccount.accessTokenForAutoJs()
+                    VkRelayAccount.accessTokenForAutoJs()
                 }
                 moe.matsuri.nb4a.utils.CoreLog.write("[Info] WDTT Plus VK account token is ready")
             } catch (error: CancellationException) {
@@ -935,5 +937,7 @@ class BaseService {
                 )
             }
         }
+
+    }
 
 }
