@@ -22,7 +22,9 @@ class CarrierPlan private constructor(
             val key=java.security.MessageDigest.getInstance("SHA-256").digest(identity.toByteArray()).joinToString("") { "%02x".format(it.toInt() and 255) }
             CarrierPool.activePlan(key)?.let { return it }
             val wdttPlus=profile as? app.qthrone.mobile.outbound.types.WdttPlus
-            val autoJs=wdttPlus?.vkAuthMode=="auto_js"
+            // Older profiles may have automatic account-created hashes saved while auth mode
+            // was still anonymous. Auto hashes are inherently an account-backed flow for WDTT+.
+            val autoJs=wdttPlus!=null && (wdttPlus.vkAuthMode=="auto_js" || wdttPlus.hashSource=="auto")
             if(wdttPlus!=null && (autoJs || profile.hashSource=="auto")) {
                 val entity=app.qthrone.mobile.database.ProfileManager.getProfile(profileId)
                 val group=entity?.let { app.qthrone.mobile.database.GroupRepo.get(it.groupId) }
