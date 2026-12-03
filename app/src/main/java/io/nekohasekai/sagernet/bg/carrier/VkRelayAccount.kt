@@ -87,7 +87,10 @@ object VkRelayAccount {
         // The VK WebView shares the device-bound session cookies saved at link time. Use
         // its hidden OAuth flow as a fallback; do not hold this object's monitor while it
         // runs, since the UI needs that monitor to read the encrypted cookie snapshot.
-        val webToken=VkTokenRequest.obtain(automatic=true,client="wdttplus_oauth")
+        // CSQTTR falls back to its visible first-party OAuth WebView when the saved VK
+        // session cannot silently mint a token. VK may require the user to approve the
+        // client; a hidden WebView cannot complete that confirmation.
+        val webToken=VkTokenRequest.obtain(automatic=false,client="wdttplus_oauth")
         if(webToken!=null) {
             session.put("token",webToken.first)
                 .put("expires",if(webToken.second>0) System.currentTimeMillis()+webToken.second*1000 else Long.MAX_VALUE)

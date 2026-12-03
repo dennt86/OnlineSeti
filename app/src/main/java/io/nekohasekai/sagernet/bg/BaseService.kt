@@ -638,7 +638,7 @@ class BaseService {
                             DataStore.selectedProxy = originalWdtt.id
                             DataStore.clearWdttNetworkFallback()
                             Logs.i("Cellular uplink restored; returning to the saved WDTT Plus profile")
-                            if (data.state != State.Stopped) AutoSelectorRuntime.restart(this) { stopRunner(true, reason = "cellular_wdtt_restored") }
+                            if (data.state.canStop) AutoSelectorRuntime.restart(this) { stopRunner(true, reason = "cellular_wdtt_restored") }
                             return@start
                         }
                         DataStore.clearWdttNetworkFallback()
@@ -654,7 +654,7 @@ class BaseService {
                             DataStore.wdttNetworkFallbackProfile = fallback.id
                             DataStore.selectedProxy = fallback.id
                             Logs.w("Wi-Fi detected while WDTT Plus is active; switching to the configured Wi-Fi fallback")
-                            if (data.state != State.Stopped) AutoSelectorRuntime.restart(this) { stopRunner(true, reason = "wifi_wdtt_fallback") }
+                            if (data.state.canStop) AutoSelectorRuntime.restart(this) { stopRunner(true, reason = "wifi_wdtt_fallback") }
                             return@start
                         }
                     }

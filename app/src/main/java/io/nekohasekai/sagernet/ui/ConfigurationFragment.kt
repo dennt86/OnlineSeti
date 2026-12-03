@@ -662,8 +662,14 @@ class ConfigurationFragment : ToolbarFragment(R.layout.layout_group_list),
         when {
             select -> (activity as? SelectCallback)?.returnProfile(profile.id)
             selection.active -> selection.toggle(profile.id)
-            profile.type == "wdttplus" && !WdttPlusNetworkPolicy.isCellularDefault() -> connectWifiFallback(profile)
-            else -> selectProfile(profile.id, toggleOnTv = true)
+            profile.type == "wdttplus" && !WdttPlusNetworkPolicy.isCellularDefault() -> {
+                connectWifiFallback(profile)
+                (activity as? MainActivity)?.displayFragmentWithId(R.id.nav_mobile_home)
+            }
+            else -> {
+                selectProfile(profile.id, toggleOnTv = true)
+                (activity as? MainActivity)?.displayFragmentWithId(R.id.nav_mobile_home)
+            }
         }
     }
 
@@ -731,6 +737,10 @@ class ConfigurationFragment : ToolbarFragment(R.layout.layout_group_list),
                 else SagerNet.startService()
             } else if (toggleOnTv && SagerNet.isTv && previous == id) {
                 if (DataStore.serviceState.started) SagerNet.stopService() else SagerNet.startService()
+            } else if (DataStore.serviceState == BaseService.State.Connecting) {
+                // Tapping the already selected config is an explicit reconnect when its
+                // previous attempt is stuck in Connecting.
+                SagerNet.reloadService()
             } else if (!DataStore.serviceState.started) {
                 // Selecting a server while disconnected should connect immediately; users
                 // should not have to leave the Servers tab and press the main connect button.
