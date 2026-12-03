@@ -299,6 +299,9 @@ class NativeTransportSettingsActivity : ProfileSettingsActivity<Outbound>() {
             editors["raw_port"]?.isEnabled=DataStore.profileCacheStore.getString(cache("mode"))!="wg"
             editors["vk_auth_mode"]?.apply {
                 isEnabled=autoJsAvailable()
+                // SimpleMenuPreference installs a SummaryProvider. Clear it before switching to
+                // a contextual summary; Preference.setSummary() rejects this mixed state.
+                summaryProvider = null
                 summary=if(isEnabled) "Создание звонка и получение TURN-реквизитов через привязанный VK-аккаунт"
                     else "Доступно для действующей подписки после привязки VK-аккаунта в настройках"
             }
@@ -385,6 +388,16 @@ class NativeTransportSettingsActivity : ProfileSettingsActivity<Outbound>() {
                 if(range!=null && text.toIntOrNull()?.let { it in range }!=true) return@setOnPreferenceChangeListener false
                 if(key in listOf("server_port","raw_port") && text.toIntOrNull()?.let { it in 1..65535 }!=true) return@setOnPreferenceChangeListener false
                 DataStore.profileCacheStore.putString(cache(path),text)
+                // WDTT Plus automatic call hashes are created through the linked account, so
+                // keep the saved auth mode consistent with the hash source selected in the UI.
+                if(editingOutbound.type=="wdttplus" && key=="hash_source" && text=="auto") {
+                    DataStore.profileCacheStore.putString(cache("vk_auth_mode"),"auto_js")
+                    (editors["vk_auth_mode"] as? ListPreference)?.value="auto_js"
+                } else if(editingOutbound.type=="wdttplus" && key=="vk_auth_mode" && text!="auto_js" &&
+                    DataStore.profileCacheStore.getString(cache("hash_source"))=="auto") {
+                    DataStore.profileCacheStore.putString(cache("hash_source"),"manual")
+                    (editors["hash_source"] as? ListPreference)?.value="manual"
+                }
                 if(path.startsWith("hash_") && path!="hash_source") (editors[path] as? HashTextPreference)?.setCheckStatus(null)
                 if(path=="provider") {
                     val current=DataStore.profileCacheStore.getString(cache("transport"))

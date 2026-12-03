@@ -174,7 +174,9 @@ internal class ChainBuilder(
             val outbound = if(stored is app.qthrone.mobile.bg.carrier.NativeCarrier) {
                 try {
                     state.carrierPlans.getOrPut(id) { app.qthrone.mobile.bg.carrier.CarrierPlan.qwdtt(id,stored) }.outbound()
-                } catch(_:IllegalArgumentException) { return "Native transport: invalid configuration" }
+                } catch(error:IllegalArgumentException) {
+                    return "Native transport: ${error.message?.takeIf { it.isNotBlank() } ?: "invalid configuration"}"
+                }
             } else stored
             if (outbound.invalid) return "Profile $id has a type this build cannot use: ${outbound.type}"
             if (!inXray && outbound.isXray()) {
