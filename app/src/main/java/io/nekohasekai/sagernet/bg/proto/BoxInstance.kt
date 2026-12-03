@@ -159,14 +159,26 @@ abstract class BoxInstance(
             val monitoredPlans=config.carrierPlans.filter { it.kind.supportsServiceWatchdog }
             while(isActive) {
                 delay(1000)
-                val failure=monitoredPlans.firstNotNullOfOrNull { CarrierPool.recoveryFailure(it) } ?: continue
-                nativeStatus?.update(NativeConnectionStage.RECONNECTING)
-                if(!failure.second) delay(2_000)
+                val failedPlan=monitoredPlans.firstNotNullOfOrNull { plan ->
+                    CarrierPool.recoveryFailure(plan)?.let { plan to it }
+                } ?: continue
+                if(config.autoSelector == null) {
+                    nativeStatus?.update(NativeConnectionStage.RECONNECTING)
+                    if(!failedPlan.second.second) delay(2_000)
+                }
                 withContext(Dispatchers.Main) {
                     val service=DataStore.baseService
                     if(service!=null && service.data.proxy===this@BoxInstance && service.data.state==app.qthrone.mobile.bg.BaseService.State.Connected) {
-                        if(failure.second) service.stopRunner(msg=failure.first)
-                        else { Logs.i("Native transport watchdog: reconnecting");app.qthrone.mobile.SagerNet.reloadService() }
+                        if(config.autoSelector != null) {
+                            // Carrier plans are optional AutoSelector members. A dead native
+                            // process must not tear down the core and its healthy proxy members.
+                            Logs.w("[Auto selector] Native member ${failedPlan.first.profileId} stopped; keeping other members active")
+                        } else if(failedPlan.second.second) {
+                            service.stopRunner(msg=failedPlan.second.first)
+                        } else {
+                            Logs.i("Native transport watchdog: reconnecting")
+                            app.qthrone.mobile.SagerNet.reloadService()
+                        }
                     }
                 }
                 break
