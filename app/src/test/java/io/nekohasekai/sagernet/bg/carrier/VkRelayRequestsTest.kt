@@ -13,11 +13,14 @@ class VkRelayRequestsTest {
         assertEquals("token+/=value",request.url.queryParameter("access_token"))
         assertNull(request.body)
     }
-    @Test fun cookieHeaderMergesOriginalDomainsWithoutDuplicateCookies() {
-        assertEquals("remixsid=secret; remixlang=0; extra=1",VkRelayRequests.cookieHeader(mapOf(
+    @Test fun cookieHeaderUsesOnlyCookiesValidForCurrentHost() {
+        val cookies=mapOf(
             "https://vk.com" to "remixsid=secret; remixlang=0",
             "https://m.vk.com" to " remixsid=secret; extra=1",
+            "https://oauth.vk.ru" to "oauth-session=separate",
             "https://evil.example" to "do-not-send=secret"
-        )))
+        )
+        assertEquals("remixsid=secret; remixlang=0",VkRelayRequests.cookieHeader(cookies,"oauth.vk.com"))
+        assertEquals("oauth-session=separate",VkRelayRequests.cookieHeader(cookies,"oauth.vk.ru"))
     }
 }
