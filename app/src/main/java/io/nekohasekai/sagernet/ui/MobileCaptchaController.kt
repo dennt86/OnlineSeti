@@ -100,6 +100,8 @@ class MobileCaptchaController(private val host: FragmentActivity): AutoCloseable
         var clickedAt=0L
         var settleAt=0L
         var probes=0
+        var oauthWasOnLogin=false
+        var oauthRetriedAfterLogin=false
         val fail: (String) -> Unit = { result -> if(currentId==id) { reply(id,result);currentId=null;cleanupWeb?.invoke();sheet.dismiss() } }
         val web=WebView(host).apply {
             setBackgroundColor(MobilePalette.surface)
@@ -163,6 +165,22 @@ class MobileCaptchaController(private val host: FragmentActivity): AutoCloseable
                 }
                 override fun onPageFinished(view: WebView,address: String) {
                     if(oauthState!=null && deliverToken(address)) return
+                    if(oauthState!=null) {
+                        val uri=runCatching { Uri.parse(address) }.getOrNull()
+                        val host=uri?.host.orEmpty()
+                        val path=uri?.path.orEmpty()
+                        if(host in listOf("vk.com","vk.ru","m.vk.com","m.vk.ru","id.vk.com","id.vk.ru","login.vk.com","login.vk.ru") &&
+                            (path.contains("login",true) || path.contains("auth",true))) oauthWasOnLogin=true
+                        // VK may finish the interactive login on the feed instead of resuming
+                        // the original OAuth request. CSQTTR explicitly starts OAuth again here.
+                        if(oauthWasOnLogin && !oauthRetriedAfterLogin &&
+                            (path.startsWith("/feed") || path == "/" && host.startsWith("m.vk.")) &&
+                            hasVkSessionCookie()) {
+                            oauthRetriedAfterLogin=true
+                            view.post { if(currentId==id) view.loadUrl(app.qthrone.mobile.bg.carrier.VkRelayAccount.authorizeUrl(oauthState)) }
+                            return
+                        }
+                    }
                     if(allowed(address)) {
                         view.evaluateJavascript(hook,null)
                         if(turn) {
@@ -178,6 +196,26 @@ class MobileCaptchaController(private val host: FragmentActivity): AutoCloseable
                 }
             }
         }
+        val oauthMonitor=if(oauthState!=null) object: Runnable {
+            override fun run() {
+                if(currentId!=id) return
+                val address=web.url.orEmpty()
+                if(address.isNotBlank()) {
+                    if(deliverOAuthToken(id,address,oauthState)) return
+                    val uri=runCatching { Uri.parse(address) }.getOrNull()
+                    val host=uri?.host.orEmpty();val path=uri?.path.orEmpty()
+                    if(host in listOf("vk.com","vk.ru","m.vk.com","m.vk.ru","id.vk.com","id.vk.ru","login.vk.com","login.vk.ru") &&
+                        (path.contains("login",true) || path.contains("auth",true))) oauthWasOnLogin=true
+                    if(oauthWasOnLogin && !oauthRetriedAfterLogin &&
+                        (path.startsWith("/feed") || path == "/" && host.startsWith("m.vk.")) && hasVkSessionCookie()) {
+                        oauthRetriedAfterLogin=true
+                        web.post { if(currentId==id) web.loadUrl(app.qthrone.mobile.bg.carrier.VkRelayAccount.authorizeUrl(oauthState)) }
+                        return
+                    }
+                }
+                web.postDelayed(this,200)
+            }
+        } else null
         body.addView(web,LinearLayout.LayoutParams(-1,(host.resources.displayMetrics.heightPixels*.65f).toInt()))
         val polling=object: Runnable {
             override fun run() {
@@ -259,6 +297,7 @@ class MobileCaptchaController(private val host: FragmentActivity): AutoCloseable
             expiry.removeCallbacks(expire)
             web.removeCallbacks(polling)
             web.removeCallbacks(fallback)
+            oauthMonitor?.let(web::removeCallbacks)
             if(currentId==id) { reply(id,app.qthrone.mobile.bg.carrier.NativeCaptchaPolicy.dismissal(automatic));currentId=null }
             if(automatic) (body.parent as? android.view.ViewGroup)?.removeView(body)
             web.stopLoading();web.destroy()
@@ -292,6 +331,7 @@ class MobileCaptchaController(private val host: FragmentActivity): AutoCloseable
         }
         val startUrl=if(turn) VkTurnScripts.joinUrlCandidates(url).first() else url
         web.onResume()
+        oauthMonitor?.let { web.post(it) }
         val cookiePairs=if(turn || oauthState!=null) app.qthrone.mobile.bg.carrier.VkRelayAccount.sessionCookies().filterKeys(::allowed)
             .flatMap { (address,header) -> header.split(';').map { address to it.trim() }.filter { it.second.isNotEmpty() } } else emptyList()
         // Original qWDTT clears VK's captcha cookies before every visible captcha; the account binding keeps its own.
@@ -314,6 +354,22 @@ class MobileCaptchaController(private val host: FragmentActivity): AutoCloseable
             }
         }
         web.postDelayed(polling,400)
+    }
+    private fun hasVkSessionCookie(): Boolean {
+        val manager=android.webkit.CookieManager.getInstance()
+        return listOf("https://vk.com/","https://vk.ru/","https://m.vk.com/","https://m.vk.ru/",
+            "https://id.vk.com/","https://id.vk.ru/","https://login.vk.com/","https://login.vk.ru/").any { address ->
+            manager.getCookie(address).orEmpty().split(';').any { part ->
+                part.trim().startsWith("remixsid=") && part.substringAfter('=',"").isNotBlank()
+            }
+        }
+    }
+    private fun deliverOAuthToken(id: String,address: String,state: String): Boolean {
+        val token=app.qthrone.mobile.bg.carrier.VkRelayOAuth.tokenFields(address,state) ?: return false
+        if(currentId!=id) return true
+        reply(id,org.json.JSONObject().put("token",token.first).put("expires",token.second).toString())
+        currentId=null;cleanupWeb?.invoke();dialog?.dismiss()
+        return true
     }
     override fun close() { val sheet=dialog;cleanupWeb?.invoke();sheet?.dismiss();host.lifecycle.removeObserver(lifecycleObserver);runCatching { host.unregisterReceiver(receiver) } }
     /** The original's touch: a random point in the label, pressure 0.5-0.9, held 80-180 ms, released with a slight drift. */

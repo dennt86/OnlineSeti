@@ -19,4 +19,21 @@ class VkRelayOAuthTest {
     @Test fun extractsHtmlAuthorizationRedirect() {
         assertEquals("https://login.vk.com/?act=grant_access&x=1",VkRelayOAuth.nextAuthorizeUrl("<a href=\"https://login.vk.com/?act=grant_access&amp;x=1\">"))
     }
+
+    @Test fun interactiveUrlMatchesCsqttAndCarriesState() {
+        val state="state-fixture"
+        val url=VkRelayAccount.authorizeUrl(state)
+        assertTrue(url.startsWith("https://oauth.vk.ru/authorize?"))
+        assertTrue(url.contains("client_id=7793118"))
+        assertTrue(url.contains("scope=1073737727"))
+        assertTrue(url.contains("display=page"))
+        assertTrue(url.endsWith("state=$state"))
+    }
+
+    @Test fun tokenMustComeFromVkRedirectAndMatchRequestState() {
+        val url="https://oauth.vk.ru/blank.html#access_token=token-fixture&expires_in=0&state=state-fixture"
+        assertEquals("token-fixture" to 0L,VkRelayOAuth.tokenFields(url,"state-fixture"))
+        assertNull(VkRelayOAuth.tokenFields(url,"other-state"))
+        assertNull(VkRelayOAuth.tokenFields(url.replace("oauth.vk.ru","evil.test"),"state-fixture"))
+    }
 }
