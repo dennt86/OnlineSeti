@@ -903,46 +903,25 @@ class BaseService {
          */
         private suspend fun prepareWdttPlusAccount(profile: ProxyEntity) {
             if (!WdttPlusNetworkPolicy.isCellularDefault()) return
-            val wdttProfile = when (profile.type) {
-                "wdttplus" -> profile
-                "autoselector" -> {
-                    val selector = profile.outbound as? AutoSelector
-                        ?: return
-                    ProfileManager.members(selector.gid).firstOrNull { candidate ->
-                        candidate.type == "wdttplus" &&
-                            CarrierPlan.requiresAutoJsToken(candidate.outbound)
-                    } ?: return
-                }
-                else -> return
-            }
+            // AutoSelector already filters WDTT members by cached token readiness when
+            // it builds the candidate list. Never launch VK OAuth as part of selector
+            // startup: an account refresh/UI failure must not take down normal routes.
+            if (profile.type == "autoselector") return
+            val wdttProfile = profile.takeIf { it.type == "wdttplus" } ?: return
             if (!CarrierPlan.requiresAutoJsToken(wdttProfile.outbound)) return
             val vkAccount = VkRelayAccount.uiInfo()
             if (!VkAutoJsPolicy.available(
                     GroupRepo.get(wdttProfile.groupId), vkAccount.linked, vkAccount.needsRelink,
                 )) {
-                if (profile.type != "autoselector") {
-                    throw IllegalStateException(
-                        "WDTT Plus Auto JS требует активную подписку и подтверждённый VK-вход. Откройте Настройки → VK-релей",
-                    )
-                }
-                return
-            }
-            if (VkRelayAccount.cachedAccessTokenForAutoJs() != null) return
-            try {
-                withContext(Dispatchers.IO) {
-                    VkRelayAccount.accessTokenForAutoJs()
-                }
-                moe.matsuri.nb4a.utils.CoreLog.write("[Info] WDTT Plus VK account token is ready")
-            } catch (error: CancellationException) {
-                throw error
-            } catch (error: Throwable) {
-                if (profile.type != "autoselector") throw error
-                // The selector still has normal transports to start. WDTT Plus will remain
-                // unavailable until the account is linked, but must not take down the selector.
-                moe.matsuri.nb4a.utils.CoreLog.write(
-                    "[Warning] AutoSelector could not prepare the WDTT Plus VK account; continuing with other profiles",
+                throw IllegalStateException(
+                    "WDTT Plus Auto JS требует активную подписку и подтверждённый VK-вход. Откройте Настройки → VK-релей",
                 )
             }
+            if (VkRelayAccount.cachedAccessTokenForAutoJs() != null) return
+            withContext(Dispatchers.IO) {
+                VkRelayAccount.accessTokenForAutoJs()
+            }
+            moe.matsuri.nb4a.utils.CoreLog.write("[Info] WDTT Plus VK account token is ready")
         }
 
     }
