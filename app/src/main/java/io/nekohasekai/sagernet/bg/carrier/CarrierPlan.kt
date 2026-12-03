@@ -59,10 +59,11 @@ class CarrierPlan private constructor(
                             it.obj("start")["vk_hashes"]=accountHashes.joinToString(",")
                             val start=it.obj("start")
                             start["vk_auth"]="auto_js"
-                            // Config building also runs for latency probes and failover profiles.
-                            // Never wait for interactive VK OAuth here: the native WDTT client
-                            // falls back to its standard VKCalls chain when the cached token is absent.
-                            start["vk_access_token"]=VkRelayAccount.cachedAccessTokenForAutoJs().orEmpty()
+                            // Never let WDTT silently fall back to anonymous VK calls. The service
+                            // preflight must finish OAuth before config generation reaches here.
+                            val token=VkRelayAccount.cachedAccessTokenForAutoJs()
+                                ?: error("Нет подтверждённого VK-входа для WDTT Plus. Откройте Настройки → VK-релей и подтвердите вход")
+                            start["vk_access_token"]=token
                         }
                     }
                 CarrierPlan(profileId,profile.carrierKind,tcp.localPort,key,credentials,privateConfig.toCompact())

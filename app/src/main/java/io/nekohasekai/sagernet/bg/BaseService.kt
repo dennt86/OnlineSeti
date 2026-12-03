@@ -919,7 +919,14 @@ class BaseService {
             val vkAccount = VkRelayAccount.uiInfo()
             if (!VkAutoJsPolicy.available(
                     GroupRepo.get(wdttProfile.groupId), vkAccount.linked, vkAccount.needsRelink,
-                )) return
+                )) {
+                if (profile.type != "autoselector") {
+                    throw IllegalStateException(
+                        "WDTT Plus Auto JS требует активную подписку и подтверждённый VK-вход. Откройте Настройки → VK-релей",
+                    )
+                }
+                return
+            }
             if (VkRelayAccount.cachedAccessTokenForAutoJs() != null) return
             try {
                 withContext(Dispatchers.IO) {
