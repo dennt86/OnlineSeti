@@ -71,7 +71,8 @@ object VkRelayPreferences {
             isSingleLineTitle = false
             setIcon(R.drawable.ic_mobile_vk)
             if(linked) {
-                summary = info.displayName
+                summary = if(info.autoJsTokenReady) info.displayName else
+                    "${info.displayName}\nНажмите, чтобы подтвердить вход для WDTT Plus"
                 widgetLayoutResource = R.layout.vk_relay_unlink
                 isSelectable = true
                 setOnPreferenceClickListener {
@@ -123,7 +124,8 @@ object VkRelayPreferences {
             }
             val latest=withContext(Dispatchers.IO) { VkRelayAccount.uiInfo() }
             if(fragment.isAdded && group.findPreference<Preference>("vkRelayAccount") === account && latest.linked) {
-                if(!latest.needsRelink) account.summary = latest.displayName
+                if(!latest.needsRelink) account.summary = if(latest.autoJsTokenReady) latest.displayName else
+                    "${latest.displayName}\nНажмите, чтобы подтвердить вход для WDTT Plus"
                 if(avatar != null) account.icon = RoundedBitmapDrawableFactory.create(context.resources,avatar).apply { isCircular = true }
             }
         }

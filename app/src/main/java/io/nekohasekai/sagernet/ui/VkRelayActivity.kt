@@ -37,6 +37,8 @@ class VkRelayActivity : ThemedActivity() {
             fun cookies(): Map<String,String> = cookieDomains.associate { host -> "https://$host" to CookieManager.getInstance().getCookie("https://$host").orEmpty() }
             var loginAttempt = 0
             var completedLogin = false
+            var completedToken = false
+            var oauthState: String? = null
             var lastRetry = -1
             var retryingLogin = false
             fun applySettings(view: WebView) {
@@ -104,8 +106,28 @@ class VkRelayActivity : ThemedActivity() {
                     }
                 }
                 webViewClient = object : WebViewClient() {
+                    private fun captureToken(address: String): Boolean {
+                        val state = oauthState ?: return false
+                        val grant = app.qthrone.mobile.bg.carrier.VkRelayOAuth.tokenFields(address,state) ?: return false
+                        if(completedToken) return true
+                        completedToken = true
+                        lifecycleScope.launch {
+                            val result = withContext(Dispatchers.IO) {
+                                runCatching { VkRelayAccount.saveAutoJsToken(grant.first,grant.second) }
+                            }
+                            if(result.isSuccess) {
+                                Toast.makeText(this@VkRelayActivity,"Вход VK сохранён для WDTT Plus",Toast.LENGTH_SHORT).show()
+                                finish()
+                            } else {
+                                completedToken = false
+                                Toast.makeText(this@VkRelayActivity,"Не удалось сохранить вход VK",Toast.LENGTH_LONG).show()
+                            }
+                        }
+                        return true
+                    }
                     override fun onPageFinished(view: WebView,url: String?) {
                         retryingLogin=false
+                        if(url != null && captureToken(url)) return
                         if(url != null && runCatching { app.qthrone.mobile.bg.carrier.VkRelayOAuth.trustedHttps(java.net.URI(url)) }.getOrDefault(false))
                             view.evaluateJavascript(VkRelayLogin.errorWatcher,null)
                         if(!completedLogin && !VkRelayLogin.awaitingLogin(url.orEmpty()) && cookies().values.any { value -> value.split(';').any { it.trim().startsWith("remixsid=") && it.substringAfter('=').trim().length >= 8 } }) {
@@ -118,14 +140,20 @@ class VkRelayActivity : ThemedActivity() {
                             val userAgent=view.settings.userAgentString
                             lifecycleScope.launch {
                                 val result=withContext(Dispatchers.IO) { runCatching { VkRelayAccount.linkSession(sessionCookies,userAgent) } }
-                                if(result.isSuccess) { Toast.makeText(this@VkRelayActivity,"Аккаунт VK привязан",Toast.LENGTH_SHORT).show();finish() }
-                                else { completedLogin=false;Toast.makeText(this@VkRelayActivity,"Не удалось сохранить сессию VK",Toast.LENGTH_LONG).show() }
+                                if(result.isSuccess) {
+                                    oauthState=java.util.UUID.randomUUID().toString()
+                                    view.post { if(!isFinishing && !isDestroyed) view.loadUrl(VkRelayAccount.authorizeUrl(oauthState!!)) }
+                                } else {
+                                    completedLogin=false
+                                    Toast.makeText(this@VkRelayActivity,"Не удалось сохранить сессию VK",Toast.LENGTH_LONG).show()
+                                }
                             }
                         }
                     }
                     override fun shouldOverrideUrlLoading(view: WebView,request: WebResourceRequest): Boolean {
                         val uri = request.url
                         if(uri.scheme != "https") return true
+                        if(captureToken(uri.toString())) return true
                         if(uri.host in listOf("oauth.vk.ru","oauth.vk.com") && uri.path == "/blank.html") {
                             return true
                         }

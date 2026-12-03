@@ -77,6 +77,7 @@ open class SettingsPreferenceFragment(private val advanced: Boolean = false) : P
             preference.summary = when {
                 !info.linked -> "Не привязан · нажмите, чтобы войти в VK"
                 info.needsRelink -> "Нужно подтвердить привязку VK"
+                !info.autoJsTokenReady -> "${info.displayName} · нажмите, чтобы подтвердить вход для WDTT Plus"
                 else -> "Привязан: ${info.displayName}"
             }
         }

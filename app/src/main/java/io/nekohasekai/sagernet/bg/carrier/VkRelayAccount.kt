@@ -69,6 +69,17 @@ object VkRelayAccount {
         session.put("cookies",JSONObject(cookies)).put("userAgent",userAgent).put("authClient","qwdtt-account-turn")
         write(session)
     }
+    /** Persist the VK OAuth grant captured by the visible account-link WebView. */
+    @Synchronized fun saveAutoJsToken(token: String, expiresIn: Long) {
+        require(token.isNotBlank())
+        val session = read()
+        check(session.optString("authClient") == "qwdtt-account-turn" && linked()) {
+            "Привязка VK была изменена"
+        }
+        session.put("token",token)
+            .put("expires",if(expiresIn > 0) System.currentTimeMillis()+expiresIn*1000 else Long.MAX_VALUE)
+        write(session)
+    }
     fun userId() = read().optString("user")
     fun displayName() = read().optString("name").ifBlank { "VK ID: ${userId()}" }
     fun avatarUrl() = read().optString("avatar")
@@ -104,10 +115,11 @@ object VkRelayAccount {
         }
         error("Не удалось обновить вход VK. Откройте приложение и повторите подключение")
     }
-    data class UiInfo(val linked: Boolean,val needsRelink: Boolean,val displayName: String)
+    data class UiInfo(val linked: Boolean,val needsRelink: Boolean,val displayName: String,val autoJsTokenReady: Boolean)
     fun uiInfo(): UiInfo {
         val session=read()
-        return UiInfo(linked(),needsRelink(),session.optString("name").ifBlank { "Аккаунт VK для qWDTT" })
+        return UiInfo(linked(),needsRelink(),session.optString("name").ifBlank { "Аккаунт VK для qWDTT" },
+            cachedAccessTokenForAutoJs()!=null)
     }
     fun refreshIdentity() {
         val session = read()
