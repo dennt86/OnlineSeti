@@ -17,10 +17,11 @@ internal object NativeSessionPolicy {
     }
 
     fun startupTimeoutMs(kind:CarrierKind,requested:Long):Long = when(kind) {
-        // qWDTT and WDTT Plus both need to reach VK before they can obtain TURN credentials.
-        // A brief DNS/network outage during watchdog recovery must not kill the foreground VPN
-        // service before Android's network and resolver recover.
-        CarrierKind.QWDTT, CarrierKind.WDTTPLUS -> requested.coerceAtLeast(300_000L)
+        // qWDTT can wait for its interactive account flow. WDTT Plus Auto JS must be bounded:
+        // an unavailable VK Calls endpoint should release startup to the ordinary selector,
+        // instead of holding the VPN in Connecting for five minutes.
+        CarrierKind.QWDTT -> requested.coerceAtLeast(300_000L)
+        CarrierKind.WDTTPLUS -> requested.coerceAtMost(30_000L)
         // DNS tunnels measure MTU and handshake query by query; S3 Bypass waits for the bucket.
         CarrierKind.DNSTT,CarrierKind.VAYDNS,CarrierKind.SLIPSTREAM,CarrierKind.MASTERDNS,CarrierKind.S3BYPASS -> requested.coerceAtLeast(120_000L)
         else -> requested

@@ -47,8 +47,9 @@ assert s.count(old) == 1
 insert = '''\tif getVkAuthMode() == "auto_js" {
         owner, ownerErr := startWdttAutoJs(ctx, startupSecrets.VkAccessToken, GetActiveFingerprint())
         if ownerErr != nil {
-            log.Printf("[VK JS] Не удалось создать звонок аккаунта: %v; переключаемся на стандартную цепочку Auto", ownerErr)
-            setVkAuthMode("anonymous")
+            // Auto JS cannot use synthetic group labels as ordinary VK join links. Exit this
+            // member cleanly so AutoSelector can keep routing through healthy profiles.
+            log.Fatalf("[VK JS] Не удалось создать звонок аккаунта: %v", ownerErr)
         } else {
             setWdttAutoJsOwner(owner)
             defer func() { setWdttAutoJsOwner(nil); owner.close() }()

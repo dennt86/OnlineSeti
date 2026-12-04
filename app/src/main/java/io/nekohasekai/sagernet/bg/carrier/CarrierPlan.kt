@@ -38,11 +38,20 @@ class CarrierPlan private constructor(
                     "WDTT Plus Auto JS требует профиль из действующей подписки и привязанный VK-аккаунт"
                 }
             }
-            val runtimeProfile = if(profile is Qwdtt && profile.hashSource == "auto") {
+            val runtimeProfile = if(wdttPlus != null && autoJs && profile.hashSource == "auto") {
+                val copy = app.qthrone.mobile.outbound.OutboundFactory.newByType(wdttPlus.type) as Qwdtt
+                check(copy.parseFromJson(wdttPlus.exportToJson()))
+                // Auto JS gets TURN credentials from its account-owned Calls session. These
+                // labels only tell the native client how many independent worker groups to run;
+                // creating real VK join calls here both duplicates the Auto JS flow and can
+                // block startup on the interactive OAuth screen.
+                val groups = ((wdttPlus.workers + 8) / 9).coerceIn(1, 12)
+                copy.hashes = (1..groups).map { "auto-js-group-$it" }
+                copy.hashSource = "manual"
+                copy
+            } else if(profile is Qwdtt && profile.type == "qwdtt" && profile.hashSource == "auto") {
                 val copy = app.qthrone.mobile.outbound.OutboundFactory.newByType(profile.type) as Qwdtt
                 check(copy.parseFromJson(profile.exportToJson()))
-                // qWDTT keeps its account-generated hash behavior. WDTT Plus creates hashes only
-                // when Auto JS is explicitly enabled on an eligible subscription profile.
                 copy.hashes = profile.hashes.ifEmpty { VkRelayAccount.hashes(((profile.workers+26)/27).coerceIn(1,4)) }
                 copy.hashSource = "manual"
                 copy
