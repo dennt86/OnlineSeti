@@ -132,10 +132,9 @@ func (owner *wdttAutoJsOwner) openSession(ctx context.Context, deviceID string) 
 	callToken, err := requiredAutoJsString(data, "token"); if err != nil { return wdttAutoJsSession{}, err }
 	apiURL := "https://calls.okcdn.ru/fb.do"
 	if value, ok := data["api_base_url"].(string); ok && strings.TrimSpace(value) != "" { apiURL = value }
-	parsed, err := url.Parse(apiURL)
-	if err != nil || parsed.Scheme != "https" || parsed.User != nil || parsed.Port() != "" ||
-		!(parsed.Hostname() == "calls.okcdn.ru" || strings.HasSuffix(parsed.Hostname(), ".okcdn.ru")) {
-		return wdttAutoJsSession{}, errors.New("VK Calls returned an untrusted API address")
+	apiURL, err = validatedWdttAutoJsAPIURL(apiURL)
+	if err != nil {
+		return wdttAutoJsSession{}, err
 	}
 	sessionData, _ := json.Marshal(map[string]any{
 		"auth_token": callToken, "version": 3, "device_id": deviceID, "client_version": "1.0.1",
@@ -149,6 +148,25 @@ func (owner *wdttAutoJsOwner) openSession(ctx context.Context, deviceID string) 
 	sessionKey, err := requiredAutoJsString(login, "session_key")
 	if err != nil { return wdttAutoJsSession{}, err }
 	return wdttAutoJsSession{apiURL: apiURL, sessionKey: sessionKey}, nil
+}
+
+func validatedWdttAutoJsAPIURL(value string) (string, error) {
+	parsed, err := url.Parse(value)
+	if err != nil {
+		return "", errors.New("VK Calls returned an untrusted API address")
+	}
+	host := strings.ToLower(parsed.Hostname())
+	allowedHost := host == "api.ok.ru" || host == "okcdn.ru" || strings.HasSuffix(host, ".okcdn.ru")
+	allowedPath := parsed.Path == "" || parsed.Path == "/" || parsed.Path == "/fb.do"
+	if parsed.Scheme != "https" || !allowedHost || !allowedPath || parsed.User != nil ||
+		parsed.Port() != "" || parsed.RawQuery != "" || parsed.Fragment != "" {
+		return "", errors.New("VK Calls returned an untrusted API address")
+	}
+	// VK may return the Calls API origin without its endpoint path. Match the
+	// validated CSQTT flow and always post to the supported fb.do endpoint.
+	parsed.Path = "/fb.do"
+	parsed.RawPath = ""
+	return parsed.String(), nil
 }
 
 func (owner *wdttAutoJsOwner) post(ctx context.Context, endpoint string, fields url.Values) (map[string]any, error) {
@@ -178,7 +196,12 @@ func (owner *wdttAutoJsOwner) post(ctx context.Context, endpoint string, fields 
 	defer response.Body.Close()
 	if response.StatusCode < 200 || response.StatusCode >= 300 { return nil, fmt.Errorf("HTTP %d", response.StatusCode) }
 	var result map[string]any
-	if err = json.NewDecoder(response.Body).Decode(&result); err != nil { return nil, fmt.Errorf("decode VK Calls response: %w", err) }
+	if err = json.NewDecoder(response.Body).Decode(&result); err != nil {
+		parsed, _ := url.Parse(endpoint)
+		return nil, fmt.Errorf("decode VK Calls %s response from %s%s (HTTP %d, %s): %w",
+			fields.Get("method"), parsed.Hostname(), parsed.EscapedPath(), response.StatusCode,
+			response.Header.Get("Content-Type"), err)
+	}
 	if apiErr, ok := result["error"].(map[string]any); ok {
 		return nil, fmt.Errorf("VK Calls API error %v: %s", apiErr["error_code"], safeAutoJsText(apiErr["error_msg"]))
 	}
