@@ -647,8 +647,10 @@ class BaseService {
                     observedCellular = cellularDefault
                     val fallbackOriginId = DataStore.wdttNetworkFallbackOrigin
                     val fallbackProfileId = DataStore.wdttNetworkFallbackProfile
+                    val wdttAutoJsReady = VkRelayAccount.cachedAccessTokenForAutoJs() != null
                     if (WdttPlusNetworkPolicy.shouldRestoreCellularWdtt(
                             cellularDefault, DataStore.selectedProxy, fallbackOriginId, fallbackProfileId,
+                            wdttAvailable = wdttAutoJsReady,
                         )
                     ) {
                         val originalWdtt = SagerDatabase.proxyDao.getById(fallbackOriginId)
@@ -660,6 +662,10 @@ class BaseService {
                             return@start
                         }
                         DataStore.clearWdttNetworkFallback()
+                    } else if (cellularDefault && fallbackOriginId > 0L &&
+                        DataStore.selectedProxy == fallbackProfileId && !wdttAutoJsReady
+                    ) {
+                        Logs.w("VK Auto JS token is unavailable; keeping the configured fallback instead of restoring WDTT Plus")
                     } else if (fallbackOriginId > 0L && DataStore.selectedProxy != fallbackProfileId) {
                         // A different profile was selected while the automatic fallback was active.
                         DataStore.clearWdttNetworkFallback()
@@ -758,9 +764,12 @@ class BaseService {
             DataStore.baseService = this
             val data = data
             this as Context
+            val cellularDefault = WdttPlusNetworkPolicy.isCellularDefault()
+            val wdttAutoJsReady = VkRelayAccount.cachedAccessTokenForAutoJs() != null
             if (WdttPlusNetworkPolicy.shouldRestoreCellularWdtt(
-                    WdttPlusNetworkPolicy.isCellularDefault(), DataStore.selectedProxy,
+                    cellularDefault, DataStore.selectedProxy,
                     DataStore.wdttNetworkFallbackOrigin, DataStore.wdttNetworkFallbackProfile,
+                    wdttAvailable = wdttAutoJsReady,
                 )
             ) {
                 val origin = SagerDatabase.proxyDao.getById(DataStore.wdttNetworkFallbackOrigin)
@@ -773,6 +782,12 @@ class BaseService {
                 } else {
                     DataStore.clearWdttNetworkFallback()
                 }
+            } else if (cellularDefault && DataStore.wdttNetworkFallbackOrigin > 0L &&
+                DataStore.selectedProxy == DataStore.wdttNetworkFallbackProfile && !wdttAutoJsReady
+            ) {
+                moe.matsuri.nb4a.utils.CoreLog.write(
+                    "[Warning] VK Auto JS token is unavailable; keeping the configured fallback instead of restoring WDTT Plus",
+                )
             }
             val profile = SagerDatabase.proxyDao.getById(DataStore.selectedProxy)
             if (profile == null) { // gracefully shutdown: https://stackoverflow.com/q/47337857/2245107

@@ -142,7 +142,8 @@ object AutoSelectorRuntime {
         }
         val box = proxy.boxOrNull ?: return
         scope.launch(Dispatchers.IO) {
-            val profiles = ProfileManager.getProfiles(build.memberIds).associateBy { it.id }
+            val diagnosticProfileIds = (build.memberIds + build.rejected.keys).distinct()
+            val profiles = ProfileManager.getProfiles(diagnosticProfileIds).associateBy { it.id }
             val names = build.memberIds.associateWith { id -> profiles[id]?.outbound?.displayName().orEmpty() }
             val selector = AutoSelectorProfiles.load(build.selectorId)
             val selectorName = selector?.displayName().orEmpty().ifEmpty { proxy.profile.displayName() }
@@ -166,7 +167,18 @@ object AutoSelectorRuntime {
                 selector.lastBuiltAt = now
                 selector.recordHistory(build.memberIds, names, now)
                 AutoSelectorProfiles.save(build.selectorId, selector)
-                Logs.i("[Auto selector] Running the best ${build.memberIds.size} of ${selector.pool.size} ranked profiles.")
+                Logs.i(
+                    "[Auto selector] Running ${build.memberIds.size} of ${selector.pool.size} ranked profiles " +
+                        "(configured build limit=${selector.buildLimit}).",
+                )
+                if (build.rejected.isNotEmpty()) {
+                    val rejected = build.rejected.entries.joinToString("; ") { (id, reason) ->
+                        val name = profiles[id]?.outbound?.displayName().orEmpty().ifEmpty { "profile $id" }
+                        val safeReason = reason.replace('\n', ' ').replace('\r', ' ').take(180)
+                        "$name: $safeReason"
+                    }
+                    Logs.w("[Auto selector] Members omitted from the running config: $rejected")
+                }
             }
             preferredWdttTag?.let { tag ->
                 Logs.i("[Auto selector] Cellular WDTT Plus candidate: ${AutoSelectorDiagnostics.memberLabel(tag)}.")

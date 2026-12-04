@@ -56,6 +56,7 @@ class WdttPlusNetworkPolicyTest {
         assertFalse(WdttPlusNetworkPolicy.shouldRestoreCellularWdtt(true, 8L, 42L, 7L))
         assertFalse(WdttPlusNetworkPolicy.shouldRestoreCellularWdtt(true, 7L, 0L, 7L))
         assertFalse(WdttPlusNetworkPolicy.shouldRestoreCellularWdtt(true, 7L, 7L, 7L))
+        assertFalse(WdttPlusNetworkPolicy.shouldRestoreCellularWdtt(true, 7L, 42L, 7L, wdttAvailable = false))
     }
 
     @Test

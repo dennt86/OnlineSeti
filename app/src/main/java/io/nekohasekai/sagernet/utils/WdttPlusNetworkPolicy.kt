@@ -28,7 +28,8 @@ object WdttPlusNetworkPolicy {
         selectedProfileId: Long,
         wdttProfileId: Long,
         fallbackProfileId: Long,
-    ): Boolean = cellularDefault && wdttProfileId > 0L && fallbackProfileId > 0L &&
+        wdttAvailable: Boolean = true,
+    ): Boolean = cellularDefault && wdttAvailable && wdttProfileId > 0L && fallbackProfileId > 0L &&
         wdttProfileId != fallbackProfileId && selectedProfileId == fallbackProfileId
 
     /** Set WDTT as the initial cellular preference only when the core has no existing pin to manage failover. */
