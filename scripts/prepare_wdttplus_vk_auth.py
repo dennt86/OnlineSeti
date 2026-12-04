@@ -72,8 +72,9 @@ s = s.replace(old, old if 'owner.credentials(ctx, streamID/100)' in s else old +
         if owner != nil {
             credentials, autoErr := owner.credentials(ctx, streamID/100)
             if autoErr == nil { return credentials, nil }
-            log.Printf("[STREAM %d] [VK JS] Auto JS не получил реквизиты: %v; переходим к стандартной цепочке Auto", streamID, autoErr)
+            return fetchedTurnCredentials{}, fmt.Errorf("VK Auto JS TURN credentials: %w", autoErr)
         }
+        return fetchedTurnCredentials{}, errors.New("VK Auto JS owner session is unavailable")
     }
     if getVkAuthMode() == "account" {
         user, pass, addrs, err := fetchAccountVkCreds(ctx, link, streamID)

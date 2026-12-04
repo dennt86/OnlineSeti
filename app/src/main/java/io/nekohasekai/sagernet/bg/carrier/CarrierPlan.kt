@@ -41,12 +41,11 @@ class CarrierPlan private constructor(
             val runtimeProfile = if(wdttPlus != null && autoJs && profile.hashSource == "auto") {
                 val copy = app.qthrone.mobile.outbound.OutboundFactory.newByType(wdttPlus.type) as Qwdtt
                 check(copy.parseFromJson(wdttPlus.exportToJson()))
-                // Auto JS gets TURN credentials from its account-owned Calls session. These
-                // labels only tell the native client how many independent worker groups to run;
-                // creating real VK join calls here both duplicates the Auto JS flow and can
-                // block startup on the interactive OAuth screen.
+                // Use the same account-backed calls.start + TURN WebView flow as qWDTT/CSQTT.
+                // Synthetic labels make WDTT fall back to anonymous VK calls and fail with
+                // ANON_BLOCKED on accounts that disallow anonymous call previews.
                 val groups = ((wdttPlus.workers + 8) / 9).coerceIn(1, 12)
-                copy.hashes = (1..groups).map { "auto-js-group-$it" }
+                copy.hashes = VkRelayAccount.hashes(groups)
                 copy.hashSource = "manual"
                 copy
             } else if(profile is Qwdtt && profile.type == "qwdtt" && profile.hashSource == "auto") {
@@ -67,12 +66,10 @@ class CarrierPlan private constructor(
                             it["hashes"]=JsonArray.of(*accountHashes.toTypedArray())
                             it.obj("start")["vk_hashes"]=accountHashes.joinToString(",")
                             val start=it.obj("start")
-                            start["vk_auth"]="auto_js"
-                            // Never let WDTT silently fall back to anonymous VK calls. The service
-                            // preflight must finish OAuth before config generation reaches here.
-                            val token=VkRelayAccount.cachedAccessTokenForAutoJs()
-                                ?: error("Нет подтверждённого VK-входа для WDTT Plus. Откройте Настройки → VK-релей и подтвердите вход")
-                            start["vk_access_token"]=token
+                            // Native WDTT asks the app for account-backed TURN credentials.
+                            // The app opens the configured VK join link and returns TURN data;
+                            // no anonymous preview or native Auto JS session is used.
+                            start["vk_auth"]="account"
                         }
                     }
                 CarrierPlan(profileId,profile.carrierKind,tcp.localPort,key,credentials,privateConfig.toCompact())
