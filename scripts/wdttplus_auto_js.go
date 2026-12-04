@@ -158,7 +158,17 @@ func (owner *wdttAutoJsOwner) post(ctx context.Context, endpoint string, fields 
 	req.Header.Set("Accept", "*/*")
 	req.Header.Set("Origin", "https://vk.ru")
 	req.Header.Set("Referer", "https://vk.ru/")
-	req.Header.Set("Sec-Fetch-Site", "same-site")
+	// VK API and OK Calls are different sites. Match the browser request
+	// metadata used by CSQTT so calls.okcdn.ru does not receive a same-site
+	// declaration for a request originating from vk.ru.
+	secFetchSite := "cross-site"
+	if parsed, parseErr := url.Parse(endpoint); parseErr == nil {
+		host := strings.ToLower(parsed.Hostname())
+		if host == "vk.ru" || strings.HasSuffix(host, ".vk.ru") {
+			secFetchSite = "same-site"
+		}
+	}
+	req.Header.Set("Sec-Fetch-Site", secFetchSite)
 	req.Header.Set("Sec-Fetch-Mode", "cors")
 	req.Header.Set("Sec-Fetch-Dest", "empty")
 	req.Header.Set("Priority", "u=1, i")
