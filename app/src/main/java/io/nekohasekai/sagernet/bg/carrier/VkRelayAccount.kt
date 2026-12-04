@@ -99,14 +99,14 @@ object VkRelayAccount {
         runCatching { refreshToken(session, maxDurationMs = 15_000L)?.isNotBlank() == true }.getOrDefault(false)
     }
     /** Return a valid account token from encrypted storage, refreshing through the linked VK session. */
-    fun accessTokenForAutoJs(): String = synchronized(tokenRefreshLock) {
+    fun accessTokenForAutoJs(skipSilentRefresh: Boolean = false): String = synchronized(tokenRefreshLock) {
         val session = read()
         check(session.optString("authClient") == "qwdtt-account-turn" && linked()) {
             "Привяжите VK-аккаунт заново для Auto JS"
         }
         val cached = session.optString("token").takeIf { it.isNotBlank() }
         if (cached != null && session.optLong("expires") > System.currentTimeMillis() + 60_000) return cached
-        val refreshed=refreshToken(session)?.takeIf { it.isNotBlank() }
+        val refreshed=if(skipSilentRefresh) null else refreshToken(session)?.takeIf { it.isNotBlank() }
         if(refreshed!=null) return@synchronized refreshed
         // The VK WebView shares the device-bound session cookies saved at link time. Use
         // its hidden OAuth flow as a fallback; do not hold this object's monitor while it

@@ -119,6 +119,7 @@ class BaseService {
         val binder = Binder(this)
         var connectingJob: Job? = null
         var networkChangeJob: Job? = null
+        var wdttAutoJsAuthJob: Job? = null
 
         fun changeState(s: State, msg: String? = null) {
             if (state == s && msg == null) return
@@ -454,6 +455,8 @@ class BaseService {
                 try {
                     val connectingJob = data.connectingJob
                     connectingJob?.cancel()
+                    data.wdttAutoJsAuthJob?.cancel()
+                    data.wdttAutoJsAuthJob = null
                     data.networkChangeJob?.cancel()
                     data.networkChangeJob = null
                     if (connectingJob != null && connectingJob.isActive) {
@@ -953,31 +956,13 @@ class BaseService {
                 if (tokenReady) {
                     moe.matsuri.nb4a.utils.CoreLog.write("[Info] WDTT Plus VK account token refreshed for cellular AutoSelector")
                 } else {
-                    // A cellular AutoSelector is expected to prefer WDTT Plus. If the linked
-                    // VK session needs a one-time consent, start the same in-app OAuth flow used
-                    // by a direct WDTT launch. Once it completes, normal config generation sees
-                    // the stored token and includes WDTT in the selector. If the user dismisses
-                    // the request or VK cannot authorize, retain ordinary profiles as fallback.
+                    // Never hold VPN startup on a foreground-only VK WebView. Start the regular
+                    // selector immediately, then rebuild it after the user completes the one-time
+                    // VK consent. This keeps the VPN usable while the consent UI is open.
                     moe.matsuri.nb4a.utils.CoreLog.write(
-                        "[Info] WDTT Plus VK needs confirmation on cellular; opening Auto JS login before building AutoSelector",
+                        "[Info] WDTT Plus VK needs confirmation on cellular; starting AutoSelector and requesting VK login in background",
                     )
-                    try {
-                        withTimeoutOrNull(5 * 60_000L) {
-                            runInterruptible(Dispatchers.IO) { VkRelayAccount.accessTokenForAutoJs() }
-                        }?.let {
-                            moe.matsuri.nb4a.utils.CoreLog.write(
-                                "[Info] WDTT Plus VK account token is ready for cellular AutoSelector",
-                            )
-                        } ?: moe.matsuri.nb4a.utils.CoreLog.write(
-                            "[Warning] WDTT Plus VK confirmation timed out; continuing with ordinary AutoSelector profiles",
-                        )
-                    } catch (cancelled: CancellationException) {
-                        throw cancelled
-                    } catch (error: Exception) {
-                        moe.matsuri.nb4a.utils.CoreLog.write(
-                            "[Warning] WDTT Plus VK confirmation failed; continuing with ordinary AutoSelector profiles: ${error.message}",
-                        )
-                    }
+                    requestWdttPlusAutoJsToken(profile)
                 }
                 return
             }
@@ -1006,6 +991,39 @@ class BaseService {
             moe.matsuri.nb4a.utils.CoreLog.write("[Info] WDTT Plus needs VK confirmation; opening the interactive Auto JS login")
             runInterruptible(Dispatchers.IO) { VkRelayAccount.accessTokenForAutoJs() }
             moe.matsuri.nb4a.utils.CoreLog.write("[Info] WDTT Plus VK account token is ready")
+        }
+
+        private fun requestWdttPlusAutoJsToken(profile: ProxyEntity) {
+            synchronized(data) {
+                if (data.wdttAutoJsAuthJob?.isActive == true) return
+                data.wdttAutoJsAuthJob = data.binder.launch(Dispatchers.IO) {
+                    val tokenReady = try {
+                        runInterruptible(Dispatchers.IO) {
+                            VkRelayAccount.accessTokenForAutoJs(skipSilentRefresh = true)
+                        }.isNotBlank()
+                    } catch (cancelled: CancellationException) {
+                        throw cancelled
+                    } catch (error: Exception) {
+                        moe.matsuri.nb4a.utils.CoreLog.write(
+                            "[Warning] WDTT Plus VK confirmation failed: ${error.message}",
+                        )
+                        false
+                    }
+                    if (!tokenReady) return@launch
+                    moe.matsuri.nb4a.utils.CoreLog.write(
+                        "[Info] WDTT Plus VK account token is ready; rebuilding cellular AutoSelector",
+                    )
+                    withContext(Dispatchers.Main.immediate) {
+                        if (data.state == State.Connected && data.proxy?.profile?.id == profile.id &&
+                            DataStore.selectedProxy == profile.id && WdttPlusNetworkPolicy.isCellularDefault()
+                        ) {
+                            AutoSelectorRuntime.restart(this@Interface) {
+                                stopRunner(true, reason = "wdtt_vk_token_ready")
+                            }
+                        }
+                    }
+                }
+            }
         }
 
     }
