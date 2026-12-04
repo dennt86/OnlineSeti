@@ -855,6 +855,11 @@ class BaseService {
                 runOnMainDispatcher { notification.refresh(title) }
             }
             data.connectingJob = CoroutineScope(Dispatchers.Main).launch {
+                fun supersededStart(): Boolean {
+                    if (data.proxy === proxy && DataStore.selectedProxy == profile.id) return false
+                    Logs.w("Ignoring failure from superseded profile start: profile=${profile.id}, active=${data.proxy?.profile?.id ?: 0L}")
+                    return true
+                }
                 try {
                     withContext(Dispatchers.IO) { TestEngine.stopAndJoin() }
                     preInit()
@@ -876,25 +881,30 @@ class BaseService {
                     lateInit()
                 } catch (_: CancellationException) { // if the job was cancelled, it is canceller's responsibility to call stopRunner
                 } catch (_: UnknownHostException) {
+                    if (supersededStart()) return@launch
                     failRunner(getString(R.string.invalid_server))
                 } catch (exc: LocalDnsFailedException) {
+                    if (supersededStart()) return@launch
                     failRunner(
                         if (exc.servers.isEmpty()) getString(R.string.local_dns_failed_system)
                         else getString(R.string.local_dns_failed, exc.servers),
                         dnsSettings = true,
                     )
                 } catch (exc: RuleSetDownloadFailedException) {
+                    if (supersededStart()) return@launch
                     failRunner(
                         getString(R.string.rule_set_deferred_failed, DeferredRuleSets.describe(exc.readableMessage)),
                         ruleSets = true,
                     )
                 } catch (exc: XrayGeoAssets.DownloadException) {
+                    if (supersededStart()) return@launch
                     failRunner(
                         if (exc.fetchable) getString(R.string.xray_geo_start_download_failed, exc.readableMessage)
                         else exc.readableMessage,
                         geoSettings = true,
                     )
                 } catch (exc: Throwable) {
+                    if (supersededStart()) return@launch
                     // gomobile surfaces Go errors as go.Universe$proxyerror: message only, no stack worth logging
                     if (exc.javaClass.name.endsWith("proxyerror")) {
                         Logs.w(exc.readableMessage)
@@ -908,7 +918,7 @@ class BaseService {
                         failRunner("${getString(R.string.service_failed)} ${exc.readableMessage}")
                     }
                 } finally {
-                    data.connectingJob = null
+                    if (data.proxy === proxy) data.connectingJob = null
                 }
             }
         }
@@ -933,7 +943,7 @@ class BaseService {
                 )
             }
             if (VkRelayAccount.cachedAccessTokenForAutoJs() != null) return
-            withContext(Dispatchers.IO) {
+            kotlinx.coroutines.runInterruptible(Dispatchers.IO) {
                 VkRelayAccount.accessTokenForAutoJs()
             }
             moe.matsuri.nb4a.utils.CoreLog.write("[Info] WDTT Plus VK account token is ready")
