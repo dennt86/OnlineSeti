@@ -41,11 +41,11 @@ class CarrierPlan private constructor(
             val runtimeProfile = if(wdttPlus != null && autoJs && profile.hashSource == "auto") {
                 val copy = app.qthrone.mobile.outbound.OutboundFactory.newByType(wdttPlus.type) as Qwdtt
                 check(copy.parseFromJson(wdttPlus.exportToJson()))
-                // Use the same account-backed calls.start + TURN WebView flow as qWDTT/CSQTT.
-                // Synthetic labels make WDTT fall back to anonymous VK calls and fail with
-                // ANON_BLOCKED on accounts that disallow anonymous call previews.
+                // Auto JS owns one VK Calls conversation and fetches TURN credentials directly
+                // through that account. The labels only preserve WDTT's worker-group count;
+                // they are never sent to VK as anonymous call links in auto_js mode.
                 val groups = ((wdttPlus.workers + 8) / 9).coerceIn(1, 12)
-                copy.hashes = VkRelayAccount.hashes(groups)
+                copy.hashes = List(groups) { index -> "qthrone-auto-js-${index + 1}" }
                 copy.hashSource = "manual"
                 copy
             } else if(profile is Qwdtt && profile.type == "qwdtt" && profile.hashSource == "auto") {
@@ -66,10 +66,13 @@ class CarrierPlan private constructor(
                             it["hashes"]=JsonArray.of(*accountHashes.toTypedArray())
                             it.obj("start")["vk_hashes"]=accountHashes.joinToString(",")
                             val start=it.obj("start")
-                            // Native WDTT asks the app for account-backed TURN credentials.
-                            // The app opens the configured VK join link and returns TURN data;
-                            // no anonymous preview or native Auto JS session is used.
-                            start["vk_auth"]="account"
+                            val accountToken=VkRelayAccount.cachedAccessTokenForAutoJs()
+                                ?: error("Нет актуального токена VK Auto JS; обновите вход в Настройки → VK-релей")
+                            // Keep the account token in the per-run private config only. The
+                            // native client starts a VK Calls owner session and gets TURN data
+                            // directly, without stalling on a foreground WebView confirmation.
+                            start["vk_auth"]="auto_js"
+                            start["vk_access_token"]=accountToken
                         }
                     }
                 CarrierPlan(profileId,profile.carrierKind,tcp.localPort,key,credentials,privateConfig.toCompact())
