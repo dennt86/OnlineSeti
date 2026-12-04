@@ -113,10 +113,13 @@ class VkRelayActivity : ThemedActivity() {
                         completedToken = true
                         lifecycleScope.launch {
                             val result = withContext(Dispatchers.IO) {
-                                runCatching { VkRelayAccount.saveAutoJsToken(grant.first,grant.second) }
+                                runCatching {
+                                    VkRelayAccount.saveAutoJsToken(grant.first,grant.second)
+                                    VkRelayAccount.restoreAutomaticHashesAfterLink()
+                                }
                             }
                             if(result.isSuccess) {
-                                Toast.makeText(this@VkRelayActivity,"Вход VK сохранён для WDTT Plus",Toast.LENGTH_SHORT).show()
+                                Toast.makeText(this@VkRelayActivity,"Вход VK сохранён; автохеши WDTT и qWDTT восстановлены",Toast.LENGTH_SHORT).show()
                                 finish()
                             } else {
                                 completedToken = false

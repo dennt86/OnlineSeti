@@ -169,6 +169,25 @@ object VkRelayAccount {
             for(group in groups) GroupRepo.postReload(group)
         }
     }
+    /** VK login enables account-backed hashes for existing and newly added WDTT profiles. */
+    suspend fun restoreAutomaticHashesAfterLink() {
+        kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+            val groups = mutableSetOf<Long>()
+            SagerDatabase.instance.runInTransaction {
+                for (profile in SagerDatabase.proxyDao.getAll()) {
+                    val outbound = profile.outbound as? Qwdtt ?: continue
+                    if (outbound.type !in listOf("qwdtt", "wdttplus")) continue
+                    outbound.hashSource = "auto"
+                    outbound.hashSourceChosen = true
+                    profile.putOutbound(outbound)
+                    SagerDatabase.proxyDao.updateOutbound(profile.id, profile.type, profile.name, profile.outboundJson)
+                    groups.add(profile.groupId)
+                }
+            }
+            for (group in groups) GroupRepo.postReload(group)
+            DataStore.configurationStore.putString(DEFAULT_SOURCE, "auto")
+        }
+    }
     /** The interactive OAuth page mirrors CSQTTR's VkAuthSession authorization URL. */
     fun authorizeUrl(state: String): String = "https://oauth.vk.ru/authorize?client_id=7793118&scope=1073737727&redirect_uri=https%3A%2F%2Foauth.vk.ru%2Fblank.html&display=page&response_type=token&revoke=1&v=5.199&state=$state"
     /** CSQTTR first tries this same mobile OAuth endpoint against the saved cookie snapshot. */

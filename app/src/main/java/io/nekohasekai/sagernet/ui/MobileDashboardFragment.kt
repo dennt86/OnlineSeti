@@ -1,6 +1,7 @@
 package app.qthrone.mobile.ui
 
 import android.content.Intent
+import android.animation.ObjectAnimator
 import android.graphics.Color
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
@@ -24,6 +25,7 @@ import app.qthrone.mobile.BuildConfig
 import app.qthrone.mobile.R
 import app.qthrone.mobile.SagerNet
 import app.qthrone.mobile.bg.BaseService
+import app.qthrone.mobile.bg.carrier.VkRelayAccount
 import app.qthrone.mobile.bg.autoselector.AutoSelectorClient
 import app.qthrone.mobile.bg.autoselector.AutoSelectorStatus
 import app.qthrone.mobile.database.DataStore
@@ -42,6 +44,11 @@ class MobileDashboardFragment : ToolbarFragment() {
     private var powerProgress: ProgressBar? = null
     private var powerFrame: FrameLayout? = null
     private var powerCaption: TextView? = null
+    private var powerAura: View? = null
+    private var powerPulse: ObjectAnimator? = null
+    private var renderedPowerState: BaseService.State? = null
+    private var vkAccountTitle: TextView? = null
+    private var vkAccountSummary: TextView? = null
     private var elapsed: TextView? = null
     private var selectedServer: TextView? = null
     private var selectedMeta: TextView? = null
@@ -127,7 +134,7 @@ class MobileDashboardFragment : ToolbarFragment() {
             background = connectSurface()
         }
         val powerControl = FrameLayout(context).apply {
-            background = powerRing()
+            background = powerRing(BaseService.State.Stopped)
             isClickable = true; isFocusable = true
             setOnClickListener {
                 animate().cancel()
@@ -141,6 +148,17 @@ class MobileDashboardFragment : ToolbarFragment() {
             contentDescription = "Переключить VPN"
         }
         powerFrame = powerControl
+        powerAura = View(context).apply {
+            background = GradientDrawable().apply {
+                shape = GradientDrawable.OVAL
+                setColor(if (MobilePalette.light) Color.rgb(216, 248, 231) else Color.rgb(20, 91, 67))
+                setStroke(dp(1), green)
+            }
+            alpha = 0f
+            visibility = View.GONE
+            importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+        }
+        powerControl.addView(powerAura, FrameLayout.LayoutParams(dp(78), dp(78), Gravity.CENTER))
         powerIcon = ImageView(context).apply {
             setImageResource(R.drawable.ic_mobile_power)
             imageTintList = android.content.res.ColorStateList.valueOf(MobilePalette.accent(context))
@@ -167,6 +185,44 @@ class MobileDashboardFragment : ToolbarFragment() {
         }
         connectCard.addView(elapsed)
         column.addView(connectCard, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(14) })
+
+        if (BuildConfig.BUILD_TYPE == "client") {
+            val vkCard = LinearLayout(context).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+                setPadding(dp(14), dp(12), dp(14), dp(12))
+                background = roundedOutline(18)
+                isClickable = true; isFocusable = true
+                contentDescription = "Вход в VK для автоматических хешей WDTT и qWDTT"
+                setOnClickListener {
+                    startActivity(Intent(requireContext(), VkRelayActivity::class.java).putExtra("login", true))
+                }
+                MobileFeedback.apply(this)
+            }
+            vkCard.addView(ImageView(context).apply {
+                setImageResource(R.drawable.ic_mobile_vk)
+                imageTintList = android.content.res.ColorStateList.valueOf(MobilePalette.accent(context))
+                contentDescription = null
+            }, LinearLayout.LayoutParams(dp(28), dp(28)).apply { marginEnd = dp(12) })
+            val labels = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL }
+            vkAccountTitle = TextView(context).apply {
+                text = "Войти в VK"; textSize = 14f; setTextColor(MobilePalette.text)
+                setTypeface(typeface, Typeface.BOLD); maxLines = 1
+            }
+            labels.addView(vkAccountTitle)
+            vkAccountSummary = TextView(context).apply {
+                text = "Для автоматических хешей WDTT и qWDTT"; textSize = 11f
+                setTextColor(MobilePalette.muted); maxLines = 2
+                setPadding(0, dp(3), 0, 0)
+            }
+            labels.addView(vkAccountSummary)
+            vkCard.addView(labels, LinearLayout.LayoutParams(0, -2, 1f))
+            vkCard.addView(TextView(context).apply {
+                text = "Войти  ›"; textSize = 12f; setTextColor(green)
+                setTypeface(typeface, Typeface.BOLD)
+            })
+            column.addView(vkCard, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(12) })
+        }
 
         val connection = LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL; setPadding(dp(15), dp(14), dp(15), dp(13))
@@ -286,20 +342,22 @@ class MobileDashboardFragment : ToolbarFragment() {
             AutoSelectorClient.status.collect { lastStatus = it; updateSelector(it) }
         }
         loadProfileCount()
+        refreshVkAccountCard()
     }
 
     override fun onResume() {
-        super.onResume(); updateConnection(); updateSelector(AutoSelectorClient.status.value); loadProfileCount()
+        super.onResume(); updateConnection(); updateSelector(AutoSelectorClient.status.value); loadProfileCount(); refreshVkAccountCard()
     }
 
     private fun updateConnection() {
         val state = DataStore.serviceState
         val connected = state.connected
+        val transitioning = state == BaseService.State.Connecting || state == BaseService.State.Stopping
         statePill?.text = when (state) {
             BaseService.State.Connected -> "ПОДКЛЮЧЕНО"
             BaseService.State.Connecting -> if (DataStore.waitingForPhysicalNetwork) "ОЖИДАНИЕ СЕТИ" else "ПОДКЛЮЧЕНИЕ"
             BaseService.State.Stopping -> "ОТКЛЮЧЕНИЕ"
-            else -> "ВЫКЛЮЧЕНО"
+            else -> "ЗАЩИТА ВЫКЛЮЧЕНА"
         }
         val color = when (state) {
             BaseService.State.Connected -> green
@@ -307,10 +365,10 @@ class MobileDashboardFragment : ToolbarFragment() {
             else -> MobilePalette.muted
         }
         statePill?.setTextColor(color)
-        (statePill?.parent as? View)?.background = statusPill(connected || state == BaseService.State.Connecting)
+        (statePill?.parent as? View)?.background = statusPill(connected, transitioning)
         stateDot?.background = rounded(color, 8)
         powerCaption?.text = when (state) {
-            BaseService.State.Connected -> "Подключено"
+            BaseService.State.Connected -> "Защита включена"
             BaseService.State.Connecting -> if (DataStore.waitingForPhysicalNetwork) "Ожидание сети…" else "Подключение…"
             BaseService.State.Stopping -> "Отключение…"
             else -> "Нажмите, чтобы подключиться"
@@ -318,13 +376,13 @@ class MobileDashboardFragment : ToolbarFragment() {
         elapsed?.text = if (connected && DataStore.mobileConnectedAt > 0) {
             "Защита включена · ${formatElapsed((SystemClock.elapsedRealtime() - DataStore.mobileConnectedAt).coerceAtLeast(0) / 1000)}"
         } else ""
-        powerIcon?.imageTintList = android.content.res.ColorStateList.valueOf(if (connected) MobilePalette.accent(requireContext()) else MobilePalette.muted)
-        val transitioning = state == BaseService.State.Connecting || state == BaseService.State.Stopping
+        powerIcon?.imageTintList = android.content.res.ColorStateList.valueOf(if (connected) green else if (transitioning) Color.rgb(255, 201, 120) else MobilePalette.muted)
         powerProgress?.visibility = if (transitioning) View.VISIBLE else View.GONE
         powerIcon?.visibility = if (transitioning) View.INVISIBLE else View.VISIBLE
-        powerFrame?.let {
-            it.background = powerRing(transitioning)
-            MobileFeedback.apply(it, circle = true)
+        if (renderedPowerState != state) {
+            renderedPowerState = state
+            powerFrame?.let { it.background = powerRing(state); MobileFeedback.apply(it, circle = true) }
+            if (connected) startPowerPulse() else stopPowerPulse()
         }
         powerFrame?.contentDescription = when (state) {
             BaseService.State.Connected -> "Отключить VPN"
@@ -336,6 +394,47 @@ class MobileDashboardFragment : ToolbarFragment() {
         updateSelector(lastStatus)
         updateEmergencyRouteButton()
         updateRussianServicesSummary()
+    }
+
+    private fun startPowerPulse() {
+        val aura = powerAura ?: return
+        aura.visibility = View.VISIBLE
+        powerPulse?.cancel()
+        aura.alpha = .22f; aura.scaleX = .92f; aura.scaleY = .92f
+        powerPulse = ObjectAnimator.ofPropertyValuesHolder(
+            aura,
+            android.animation.PropertyValuesHolder.ofFloat(View.ALPHA, .22f, .78f),
+            android.animation.PropertyValuesHolder.ofFloat(View.SCALE_X, .92f, 1.08f),
+            android.animation.PropertyValuesHolder.ofFloat(View.SCALE_Y, .92f, 1.08f),
+        ).apply {
+            duration = 1900
+            repeatCount = ObjectAnimator.INFINITE
+            repeatMode = ObjectAnimator.REVERSE
+            start()
+        }
+    }
+
+    private fun stopPowerPulse() {
+        powerPulse?.cancel(); powerPulse = null
+        powerAura?.apply { alpha = 0f; scaleX = 1f; scaleY = 1f; visibility = View.GONE }
+    }
+
+    private fun refreshVkAccountCard() {
+        if (BuildConfig.BUILD_TYPE != "client" || vkAccountTitle == null) return
+        viewLifecycleOwner.lifecycleScope.launch {
+            val info = withContext(Dispatchers.IO) { runCatching { VkRelayAccount.uiInfo() }.getOrNull() } ?: return@launch
+            if (!isAdded) return@launch
+            vkAccountTitle?.text = when {
+                info.linked && info.autoJsTokenReady && !info.needsRelink -> "VK подключён · ${info.displayName}"
+                info.linked -> "Подтвердить вход VK"
+                else -> "Войти в VK"
+            }
+            vkAccountSummary?.text = when {
+                info.linked && info.autoJsTokenReady && !info.needsRelink -> "Автоматические хеши WDTT и qWDTT восстановлены"
+                info.linked -> "Нужно подтвердить аккаунт для автоматических хешей"
+                else -> "Для автоматических хешей WDTT и qWDTT"
+            }
+        }
     }
 
     private fun updateEmergencyRouteButton() {
@@ -474,10 +573,21 @@ class MobileDashboardFragment : ToolbarFragment() {
         else intArrayOf(Color.rgb(16, 45, 82), Color.rgb(10, 32, 64))).apply {
         cornerRadius = dp(26).toFloat(); setStroke(dp(1), lineColor)
     }
-    private fun powerRing(transitioning: Boolean = false) = GradientDrawable().apply {
+    private fun powerRing(state: BaseService.State) = GradientDrawable().apply {
         shape = GradientDrawable.OVAL
-        setColor(if (MobilePalette.light) Color.rgb(235, 247, 252) else Color.rgb(13, 39, 72))
-        setStroke(dp(if (transitioning) 2 else 1), if (transitioning) Color.rgb(255, 201, 120) else if (MobilePalette.light) MobilePalette.accent(requireContext()) else Color.rgb(56, 174, 226))
+        val connected = state == BaseService.State.Connected
+        val transitioning = state == BaseService.State.Connecting || state == BaseService.State.Stopping
+        setColor(when {
+            connected -> if (MobilePalette.light) Color.rgb(224, 248, 235) else Color.rgb(13, 62, 49)
+            transitioning -> if (MobilePalette.light) Color.rgb(255, 246, 225) else Color.rgb(77, 54, 27)
+            else -> if (MobilePalette.light) Color.rgb(232, 239, 244) else Color.rgb(25, 43, 62)
+        })
+        val stroke = when {
+            connected -> green
+            transitioning -> Color.rgb(255, 201, 120)
+            else -> if (MobilePalette.light) Color.rgb(149, 169, 184) else Color.rgb(78, 105, 132)
+        }
+        setStroke(dp(if (connected || transitioning) 2 else 1), stroke)
     }
     private fun connectionSurface() = GradientDrawable(GradientDrawable.Orientation.TL_BR,
         if (MobilePalette.light) intArrayOf(Color.rgb(237, 248, 245), Color.rgb(230, 243, 241))
@@ -488,8 +598,25 @@ class MobileDashboardFragment : ToolbarFragment() {
         setColor(if (enabled) if (MobilePalette.light) Color.rgb(221, 242, 233) else Color.rgb(18, 58, 51) else if (MobilePalette.light) Color.rgb(232, 236, 239) else Color.rgb(32, 48, 67))
         cornerRadius = dp(99).toFloat(); setStroke(dp(1), if (enabled) if (MobilePalette.light) Color.rgb(139, 202, 175) else Color.rgb(43, 116, 88) else lineColor)
     }
-    private fun statusPill(enabled: Boolean) = GradientDrawable().apply {
-        setColor(if (enabled) if (MobilePalette.light) Color.rgb(223, 243, 235) else Color.rgb(11, 55, 46) else if (MobilePalette.light) Color.rgb(232, 236, 239) else Color.rgb(24, 43, 66))
-        cornerRadius = dp(99).toFloat(); setStroke(dp(1), if (enabled) if (MobilePalette.light) Color.rgb(126, 191, 164) else Color.rgb(40, 115, 85) else lineColor)
+    private fun statusPill(enabled: Boolean, transitioning: Boolean = false) = GradientDrawable().apply {
+        val tint = when {
+            transitioning -> Color.rgb(255, 201, 120)
+            enabled -> green
+            else -> lineColor
+        }
+        setColor(when {
+            transitioning -> if (MobilePalette.light) Color.rgb(255, 246, 225) else Color.rgb(77, 54, 27)
+            enabled -> if (MobilePalette.light) Color.rgb(223, 243, 235) else Color.rgb(11, 55, 46)
+            else -> if (MobilePalette.light) Color.rgb(232, 236, 239) else Color.rgb(24, 43, 66)
+        })
+        cornerRadius = dp(99).toFloat(); setStroke(dp(1), tint)
+    }
+
+    override fun onDestroyView() {
+        stopPowerPulse()
+        renderedPowerState = null
+        powerFrame = null; powerIcon = null; powerProgress = null; powerCaption = null
+        vkAccountTitle = null; vkAccountSummary = null
+        super.onDestroyView()
     }
 }
