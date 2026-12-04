@@ -982,7 +982,7 @@ class BaseService {
             // replacing the selected profile with AutoSelector. This blocks only the explicit
             // start and runs off the main thread while the user confirms VK in the app.
             moe.matsuri.nb4a.utils.CoreLog.write("[Info] WDTT Plus needs VK confirmation; opening the interactive Auto JS login")
-            withContext(Dispatchers.IO) { VkRelayAccount.accessTokenForAutoJs() }
+            runInterruptible(Dispatchers.IO) { VkRelayAccount.accessTokenForAutoJs() }
             moe.matsuri.nb4a.utils.CoreLog.write("[Info] WDTT Plus VK account token is ready")
         }
 
