@@ -13,11 +13,16 @@ internal object VkRelayOAuth {
     fun tokenFields(url: String,state: String): Pair<String,Long>? = runCatching {
         val uri = URI(url)
         if(!trustedHttps(uri) || uri.host !in listOf("oauth.vk.com","oauth.vk.ru") || uri.path != "/blank.html") return null
-        val fields = uri.rawFragment.orEmpty().split('&').associate { field ->
+        val rawFields = uri.rawFragment.orEmpty().takeIf { it.contains("access_token=") }
+            ?: uri.rawQuery.orEmpty()
+        val fields = rawFields.split('&').associate { field ->
             URLDecoder.decode(field.substringBefore('='),"UTF-8") to URLDecoder.decode(field.substringAfter('=',""),"UTF-8")
         }
         val token = fields["access_token"].orEmpty()
-        if(fields["state"] != state || token.isBlank()) return null
+        // CSQTTR's VK flow accepts the first-party implicit-grant callback without state;
+        // VK does not consistently echo an optional state parameter on blank.html.
+        // If VK does return it, still bind the token to this request.
+        if(fields["state"]?.let { it != state } == true || token.isBlank()) return null
         token to (fields["expires_in"]?.toLongOrNull() ?: 0L)
     }.getOrNull()
     fun nextAuthorizeUrl(body: String): String? {
