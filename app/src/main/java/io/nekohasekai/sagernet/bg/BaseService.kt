@@ -320,18 +320,6 @@ class BaseService {
             return SagerDatabase.proxyDao.getById(candidate.id)
         }
 
-        /** A failed explicit cellular WDTT start should re-enter the ordinary selector automatically. */
-        private fun fallbackFromWdttStart(profile: ProxyEntity, reason: String): Boolean {
-            if (profile.type != "wdttplus" || !WdttPlusNetworkPolicy.isCellularDefault()) return false
-            val fallback = wdttWifiFallback(profile) ?: return false
-            DataStore.wdttNetworkFallbackOrigin = profile.id
-            DataStore.wdttNetworkFallbackProfile = fallback.id
-            DataStore.selectedProxy = fallback.id
-            Logs.w("WDTT Plus startup failed; switching to ${fallback.displayName()} on cellular: $reason")
-            stopRunner(restart = true, reason = "wdttplus_start_fallback")
-            return true
-        }
-
         /** Runs [id] instead of the current profile, staying in the foreground; the running profile is left alone. */
         fun switchProfile(id: Long) {
             if (id <= 0L) return
@@ -917,7 +905,6 @@ class BaseService {
                     )
                 } catch (exc: Throwable) {
                     if (supersededStart()) return@launch
-                    if (fallbackFromWdttStart(profile, exc.readableMessage)) return@launch
                     // gomobile surfaces Go errors as go.Universe$proxyerror: message only, no stack worth logging
                     if (exc.javaClass.name.endsWith("proxyerror")) {
                         Logs.w(exc.readableMessage)
@@ -986,9 +973,16 @@ class BaseService {
             val refreshed = withTimeoutOrNull(10_000L) {
                 runInterruptible(Dispatchers.IO) { VkRelayAccount.refreshAutoJsTokenSilently() }
             } == true
-            if (!refreshed) {
-                throw IllegalStateException("VK Auto JS token is unavailable; using the ordinary cellular fallback")
+            if (refreshed) {
+                moe.matsuri.nb4a.utils.CoreLog.write("[Info] WDTT Plus VK account token refreshed for direct startup")
+                return
             }
+            // A direct WDTT selection is an explicit user action. Silent refresh may fail because
+            // VK requires consent; ask through the existing in-app OAuth flow instead of silently
+            // replacing the selected profile with AutoSelector. This blocks only the explicit
+            // start and runs off the main thread while the user confirms VK in the app.
+            moe.matsuri.nb4a.utils.CoreLog.write("[Info] WDTT Plus needs VK confirmation; opening the interactive Auto JS login")
+            withContext(Dispatchers.IO) { VkRelayAccount.accessTokenForAutoJs() }
             moe.matsuri.nb4a.utils.CoreLog.write("[Info] WDTT Plus VK account token is ready")
         }
 
