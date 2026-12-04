@@ -120,8 +120,10 @@ class MobileCaptchaController(private val host: FragmentActivity): AutoCloseable
             webChromeClient=android.webkit.WebChromeClient()
             android.webkit.CookieManager.getInstance().setAcceptThirdPartyCookies(this,true)
             if(turn || oauthState!=null) {
-                settings.userAgentString=if(turn || (oauthState!=null && automatic)) app.qthrone.mobile.bg.carrier.VkRelayAccount.sessionUserAgent()
-                    else app.qthrone.mobile.bg.carrier.VkRelayLogin.userAgent(android.webkit.WebSettings.getDefaultUserAgent(host),0)
+                // OAuth and TURN both reuse the device-bound VK cookies captured at account
+                // link time. Keep their User-Agent identical to that session in visible and
+                // automatic flows or VK may treat the cookies as a different device/login.
+                settings.userAgentString=app.qthrone.mobile.bg.carrier.VkRelayAccount.sessionUserAgent()
             }
             val hook=if(turn) VkTurnScripts.INTERCEPTOR else CaptchaAutoScripts.intercept
             if(!turn && oauthState==null && androidx.webkit.WebViewFeature.isFeatureSupported(androidx.webkit.WebViewFeature.WEB_MESSAGE_LISTENER))
