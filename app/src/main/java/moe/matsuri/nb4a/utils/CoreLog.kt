@@ -130,8 +130,9 @@ object CoreLog {
     private fun trimHistory(bytes: ByteArray, maxBytes: Int): ByteArray {
         if (bytes.size <= maxBytes) return bytes
         val offset = bytes.size - maxBytes
-        val nextLine = bytes.indexOf('\n'.code.toByte(), offset)
-        val start = if (nextLine < 0) bytes.size else nextLine + 1
+        var start = offset
+        while (start < bytes.size && bytes[start] != '\n'.code.toByte()) start++
+        if (start < bytes.size) start++
         return bytes.copyOfRange(start, bytes.size)
     }
 
