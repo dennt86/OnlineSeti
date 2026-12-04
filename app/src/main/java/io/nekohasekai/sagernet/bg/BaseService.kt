@@ -953,9 +953,31 @@ class BaseService {
                 if (tokenReady) {
                     moe.matsuri.nb4a.utils.CoreLog.write("[Info] WDTT Plus VK account token refreshed for cellular AutoSelector")
                 } else {
+                    // A cellular AutoSelector is expected to prefer WDTT Plus. If the linked
+                    // VK session needs a one-time consent, start the same in-app OAuth flow used
+                    // by a direct WDTT launch. Once it completes, normal config generation sees
+                    // the stored token and includes WDTT in the selector. If the user dismisses
+                    // the request or VK cannot authorize, retain ordinary profiles as fallback.
                     moe.matsuri.nb4a.utils.CoreLog.write(
-                        "[Warning] WDTT Plus VK token could not be refreshed silently; continuing with ordinary AutoSelector profiles",
+                        "[Info] WDTT Plus VK needs confirmation on cellular; opening Auto JS login before building AutoSelector",
                     )
+                    try {
+                        withTimeoutOrNull(5 * 60_000L) {
+                            runInterruptible(Dispatchers.IO) { VkRelayAccount.accessTokenForAutoJs() }
+                        }?.let {
+                            moe.matsuri.nb4a.utils.CoreLog.write(
+                                "[Info] WDTT Plus VK account token is ready for cellular AutoSelector",
+                            )
+                        } ?: moe.matsuri.nb4a.utils.CoreLog.write(
+                            "[Warning] WDTT Plus VK confirmation timed out; continuing with ordinary AutoSelector profiles",
+                        )
+                    } catch (cancelled: CancellationException) {
+                        throw cancelled
+                    } catch (error: Exception) {
+                        moe.matsuri.nb4a.utils.CoreLog.write(
+                            "[Warning] WDTT Plus VK confirmation failed; continuing with ordinary AutoSelector profiles: ${error.message}",
+                        )
+                    }
                 }
                 return
             }
