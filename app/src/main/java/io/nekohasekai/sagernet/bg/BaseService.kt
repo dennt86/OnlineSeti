@@ -928,10 +928,37 @@ class BaseService {
          */
         private suspend fun prepareWdttPlusAccount(profile: ProxyEntity) {
             if (!WdttPlusNetworkPolicy.isCellularDefault()) return
-            // AutoSelector already filters WDTT members by cached token readiness when
-            // it builds the candidate list. Never launch VK OAuth as part of selector
-            // startup: an account refresh/UI failure must not take down normal routes.
-            if (profile.type == "autoselector") return
+            if (profile.type == "autoselector") {
+                val selector = profile.outbound as? AutoSelector ?: return
+                val hasWdttPlus = withContext(Dispatchers.IO) {
+                    ProfileManager.members(selector.gid).any { member ->
+                        member.type == "wdttplus" && CarrierPlan.requiresAutoJsToken(member.outbound)
+                    }
+                }
+                if (!hasWdttPlus || VkRelayAccount.cachedAccessTokenForAutoJs() != null) return
+
+                // Refresh an expired token from the saved VK session before the planner filters
+                // WDTT out. This path is deliberately silent and best-effort: a VK consent/login
+                // requirement must leave the ordinary AutoSelector members available and must
+                // never fail the VPN service.
+                val tokenReady = try {
+                    withTimeoutOrNull(10_000L) {
+                        runInterruptible(Dispatchers.IO) { VkRelayAccount.refreshAutoJsTokenSilently() }
+                    } == true
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
+                } catch (_: Exception) {
+                    false
+                }
+                if (tokenReady) {
+                    moe.matsuri.nb4a.utils.CoreLog.write("[Info] WDTT Plus VK account token refreshed for cellular AutoSelector")
+                } else {
+                    moe.matsuri.nb4a.utils.CoreLog.write(
+                        "[Warning] WDTT Plus VK token could not be refreshed silently; continuing with ordinary AutoSelector profiles",
+                    )
+                }
+                return
+            }
             val wdttProfile = profile.takeIf { it.type == "wdttplus" } ?: return
             if (!CarrierPlan.requiresAutoJsToken(wdttProfile.outbound)) return
             val vkAccount = VkRelayAccount.uiInfo()

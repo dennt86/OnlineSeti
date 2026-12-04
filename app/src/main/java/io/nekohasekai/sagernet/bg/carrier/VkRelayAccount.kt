@@ -90,6 +90,14 @@ object VkRelayAccount {
         if (session.optLong("expires") <= System.currentTimeMillis() + 60_000) return null
         return session.optString("token").takeIf { it.isNotBlank() }
     }
+    /** Best-effort silent refresh for AutoSelector preflight; never opens UI or fails the VPN start. */
+    fun refreshAutoJsTokenSilently(): Boolean = synchronized(tokenRefreshLock) {
+        val session = read()
+        if (session.optString("authClient") != "qwdtt-account-turn" || !linked()) return false
+        val cached = session.optString("token").takeIf { it.isNotBlank() }
+        if (cached != null && session.optLong("expires") > System.currentTimeMillis() + 60_000) return true
+        runCatching { refreshToken(session)?.isNotBlank() == true }.getOrDefault(false)
+    }
     /** Return a valid account token from encrypted storage, refreshing through the linked VK session. */
     fun accessTokenForAutoJs(): String = synchronized(tokenRefreshLock) {
         val session = read()
