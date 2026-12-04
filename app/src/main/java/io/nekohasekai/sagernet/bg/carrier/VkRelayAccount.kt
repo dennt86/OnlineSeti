@@ -96,7 +96,7 @@ object VkRelayAccount {
         if (session.optString("authClient") != "qwdtt-account-turn" || !linked()) return false
         val cached = session.optString("token").takeIf { it.isNotBlank() }
         if (cached != null && session.optLong("expires") > System.currentTimeMillis() + 60_000) return true
-        runCatching { refreshToken(session)?.isNotBlank() == true }.getOrDefault(false)
+        runCatching { refreshToken(session, maxDurationMs = 8_000L)?.isNotBlank() == true }.getOrDefault(false)
     }
     /** Return a valid account token from encrypted storage, refreshing through the linked VK session. */
     fun accessTokenForAutoJs(): String = synchronized(tokenRefreshLock) {
@@ -190,12 +190,17 @@ object VkRelayAccount {
     private val client = OkHttpClient.Builder().connectTimeout(15,TimeUnit.SECONDS)
         .readTimeout(20,TimeUnit.SECONDS).callTimeout(30,TimeUnit.SECONDS).build()
     // The background process reads an encrypted snapshot, never the UI process's CookieManager.
-    private fun refreshToken(session: JSONObject): String? {
+    private fun refreshToken(session: JSONObject, maxDurationMs: Long? = null): String? {
         val cookies = session.optJSONObject("cookies") ?: return null
         val state = java.util.UUID.randomUUID().toString()
+        val deadlineNanos = maxDurationMs?.let { System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(it) }
         val http = client.newBuilder().followRedirects(false).followSslRedirects(false).build()
         var url = scrapeAuthorizeUrl(state)
         repeat(12) {
+            val remainingMs = deadlineNanos?.let {
+                TimeUnit.NANOSECONDS.toMillis(it - System.nanoTime()).coerceAtLeast(0L)
+            }
+            if (remainingMs != null && remainingMs == 0L) return null
             val uri = java.net.URI(url)
             if(!VkRelayOAuth.trustedHttps(uri)) return null
             val request = Request.Builder().url(url)
@@ -205,7 +210,10 @@ object VkRelayAccount {
                 cookies.keys().asSequence().associateWith { cookies.optString(it) },uri.host.orEmpty(),
             )
             if(header.isNotBlank()) request.header("Cookie",header)
-            val next = http.newCall(request.build()).execute().use { response ->
+            val requestClient = if (remainingMs != null) {
+                http.newBuilder().callTimeout(remainingMs, TimeUnit.MILLISECONDS).build()
+            } else http
+            val next = requestClient.newCall(request.build()).execute().use { response ->
                 val location = response.header("Location")
                 if(location != null) response.request.url.resolve(location)?.toString()
                 else if(response.isSuccessful) VkRelayOAuth.nextAuthorizeUrl(response.body?.string().orEmpty())

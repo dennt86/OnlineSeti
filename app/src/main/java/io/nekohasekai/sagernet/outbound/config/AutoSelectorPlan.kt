@@ -188,15 +188,32 @@ class AutoSelectorPlanner @JvmOverloads constructor(
         plan.truncated = ordered.size > selector.poolCap
         if (plan.truncated) {
             val wdttId = ordered.firstOrNull { id -> group.members.firstOrNull { it.id == id }?.outbound?.type == "wdttplus" }
+            val cellularFallbackId = if (group.wdttPlusPreferred && wdttId != null) {
+                ordered.firstOrNull { id ->
+                    id != wdttId && group.members.firstOrNull { it.id == id }?.outbound?.type != "wdttplus"
+                }
+            } else null
             ordered = ordered.take(selector.poolCap)
             if (!group.wdttPlusPreferred && wdttId != null && wdttId !in ordered) ordered = ordered + wdttId
+            // Even pool_cap=1 must leave an ordinary route available if cellular WDTT fails.
+            if (cellularFallbackId != null && cellularFallbackId !in ordered) ordered = ordered + cellularFallbackId
         }
         plan.pool = ordered
         val wdttId = ordered.firstOrNull { id -> group.members.firstOrNull { it.id == id }?.outbound?.type == "wdttplus" }
-        plan.build = if (!group.wdttPlusPreferred && wdttId != null && ordered.take(selector.buildLimit).none { it == wdttId }) {
+        val buildPrefix = ordered.take(selector.buildLimit)
+        val cellularFallbackId = if (group.wdttPlusPreferred && wdttId != null) {
+            ordered.firstOrNull { id ->
+                id != wdttId && group.members.firstOrNull { it.id == id }?.outbound?.type != "wdttplus"
+            }
+        } else null
+        plan.build = if (cellularFallbackId != null && cellularFallbackId !in buildPrefix) {
+            // Cellular WDTT is preferred and pinned, but it cannot be the only running member:
+            // the ordinary profile is the actual failover when WDTT or VK authentication fails.
+            buildPrefix + cellularFallbackId
+        } else if (!group.wdttPlusPreferred && wdttId != null && buildPrefix.none { it == wdttId }) {
             // On Wi-Fi preserve WDTT Plus as an emergency member even when the normal build limit would drop it.
-            (ordered.take(selector.buildLimit) + wdttId).distinct()
-        } else ordered.take(selector.buildLimit)
+            (buildPrefix + wdttId).distinct()
+        } else buildPrefix
         if (ordered.size > selector.buildLimit) {
             val byId = group.members.associateBy { it.id }
             val networkPinnedWdtt = group.wdttPlusPreferred && plan.build.any { byId[it]?.outbound?.type == "wdttplus" }
