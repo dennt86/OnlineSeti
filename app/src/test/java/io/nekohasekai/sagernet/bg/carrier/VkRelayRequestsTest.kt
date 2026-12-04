@@ -23,4 +23,15 @@ class VkRelayRequestsTest {
         assertEquals("remixsid=secret; remixlang=0",VkRelayRequests.cookieHeader(cookies,"oauth.vk.com"))
         assertEquals("oauth-session=separate",VkRelayRequests.cookieHeader(cookies,"oauth.vk.ru"))
     }
+    @Test fun autoJsCookieHeaderMatchesCsqttSessionSources() {
+        val cookies=mapOf(
+            "https://vk.com" to "remixsid=session; remixlang=0",
+            "https://id.vk.ru" to "id-session=one",
+            "https://m.vk.com" to "mobile-session=two",
+            "https://oauth.vk.com" to "oauth-only=must-not-be-sent",
+            "https://oauth.vk.ru" to "oauth-ru-only=must-not-be-sent",
+        )
+        assertEquals("remixsid=session; remixlang=0; id-session=one; mobile-session=two",
+            VkRelayRequests.autoJsCookieHeader(cookies))
+    }
 }

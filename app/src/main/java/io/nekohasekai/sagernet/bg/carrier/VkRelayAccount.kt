@@ -96,7 +96,7 @@ object VkRelayAccount {
         if (session.optString("authClient") != "qwdtt-account-turn" || !linked()) return false
         val cached = session.optString("token").takeIf { it.isNotBlank() }
         if (cached != null && session.optLong("expires") > System.currentTimeMillis() + 60_000) return true
-        runCatching { refreshToken(session, maxDurationMs = 8_000L)?.isNotBlank() == true }.getOrDefault(false)
+        runCatching { refreshToken(session, maxDurationMs = 15_000L)?.isNotBlank() == true }.getOrDefault(false)
     }
     /** Return a valid account token from encrypted storage, refreshing through the linked VK session. */
     fun accessTokenForAutoJs(): String = synchronized(tokenRefreshLock) {
@@ -172,7 +172,6 @@ object VkRelayAccount {
     /** The interactive OAuth page mirrors CSQTTR's VkAuthSession authorization URL. */
     fun authorizeUrl(state: String): String = "https://oauth.vk.ru/authorize?client_id=7793118&scope=1073737727&redirect_uri=https%3A%2F%2Foauth.vk.ru%2Fblank.html&display=page&response_type=token&revoke=1&v=5.199&state=$state"
     /** CSQTTR first tries this same mobile OAuth endpoint against the saved cookie snapshot. */
-    private fun scrapeAuthorizeUrl(state: String): String = "https://oauth.vk.com/authorize?client_id=7793118&display=mobile&redirect_uri=https%3A%2F%2Foauth.vk.ru%2Fblank.html&response_type=token&scope=1073737727&v=5.199&revoke=1&state=$state"
     fun link(token: String,user: String,expiresIn: Long,cookies: Map<String,String>,userAgent: String) {
         require(token.isNotBlank())
         require(cookies.values.any { value -> value.split(';').any { it.trim().startsWith("remixsid=") && it.substringAfter('=').isNotBlank() } })
@@ -192,11 +191,20 @@ object VkRelayAccount {
     // The background process reads an encrypted snapshot, never the UI process's CookieManager.
     private fun refreshToken(session: JSONObject, maxDurationMs: Long? = null): String? {
         val cookies = session.optJSONObject("cookies") ?: return null
-        val state = java.util.UUID.randomUUID().toString()
+        // Match CSQTT's known-working token scraper, including its exact source domains.
+        // OAuth-host-only cookies are intentionally excluded: they are not part of its
+        // session header and may conflict with the account cookies across redirects.
+        val cookieHeader = VkRelayRequests.autoJsCookieHeader(
+            cookies.keys().asSequence().associateWith { cookies.optString(it) },
+        )
+        if (cookieHeader.isBlank()) return null
         val deadlineNanos = maxDurationMs?.let { System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(it) }
         val http = client.newBuilder().followRedirects(false).followSslRedirects(false).build()
-        var url = scrapeAuthorizeUrl(state)
-        repeat(12) {
+        // Keep this endpoint identical to CSQTT's token scraper. VK's implicit grant does
+        // not consistently echo optional state on blank.html, so the trusted callback host
+        // and path are the binding checks for this background-only refresh.
+        var url = VkRelayRequests.AUTO_JS_SCRAPE_AUTHORIZE_URL
+        repeat(15) {
             val remainingMs = deadlineNanos?.let {
                 TimeUnit.NANOSECONDS.toMillis(it - System.nanoTime()).coerceAtLeast(0L)
             }
@@ -206,10 +214,7 @@ object VkRelayAccount {
             val request = Request.Builder().url(url)
                 .header("User-Agent",session.optString("userAgent"))
                 .header("Accept","text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8")
-            val header = VkRelayRequests.cookieHeader(
-                cookies.keys().asSequence().associateWith { cookies.optString(it) },uri.host.orEmpty(),
-            )
-            if(header.isNotBlank()) request.header("Cookie",header)
+            request.header("Cookie",cookieHeader)
             val requestClient = if (remainingMs != null) {
                 http.newBuilder().callTimeout(remainingMs, TimeUnit.MILLISECONDS).build()
             } else http
@@ -219,7 +224,7 @@ object VkRelayAccount {
                 else if(response.isSuccessful) VkRelayOAuth.nextAuthorizeUrl(response.body?.string().orEmpty())
                 else null
             } ?: return null
-            val fields = VkRelayOAuth.tokenFields(next,state)
+            val fields = VkRelayOAuth.tokenFields(next,null)
             if(fields != null) {
                 session.put("token",fields.first)
                 session.put("expires",if(fields.second > 0) System.currentTimeMillis()+fields.second*1000 else Long.MAX_VALUE)

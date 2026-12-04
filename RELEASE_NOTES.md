@@ -1,3 +1,8 @@
+OnlineSeti VPN 0.1.91
+
+- Исправлено тихое обновление VK Auto JS на мобильной сети: WDTT Plus использует тот же адрес OAuth и тот же набор cookies, что и CSQTT.
+- AutoSelector дольше ждёт обновления токена перед исключением WDTT Plus из автоматического пула.
+
 OnlineSeti VPN 0.1.90
 
 - Исправлен VK Auto JS вход WDTT Plus: интерактивный OAuth теперь использует User-Agent привязанной VK-сессии вместе с её cookies.

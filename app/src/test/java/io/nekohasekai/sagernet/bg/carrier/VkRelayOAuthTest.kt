@@ -35,10 +35,16 @@ class VkRelayOAuthTest {
         assertTrue(url.endsWith("state=$state"))
     }
 
+    @Test fun silentScraperUrlMatchesCsqttEndpoint() {
+        assertEquals("https://oauth.vk.com/authorize?client_id=7793118&display=mobile&redirect_uri=https%3A%2F%2Foauth.vk.ru%2Fblank.html&response_type=token&scope=1073737727&v=5.199&revoke=1",
+            VkRelayRequests.AUTO_JS_SCRAPE_AUTHORIZE_URL)
+    }
+
     @Test fun tokenMustComeFromVkRedirectAndMatchRequestState() {
         val url="https://oauth.vk.ru/blank.html#access_token=token-fixture&expires_in=0&state=state-fixture"
         assertEquals("token-fixture" to 0L,VkRelayOAuth.tokenFields(url,"state-fixture"))
         assertNull(VkRelayOAuth.tokenFields(url,"other-state"))
         assertNull(VkRelayOAuth.tokenFields(url.replace("oauth.vk.ru","evil.test"),"state-fixture"))
+        assertEquals("token-fixture" to 0L,VkRelayOAuth.tokenFields(url.replace("&state=state-fixture",""),null))
     }
 }

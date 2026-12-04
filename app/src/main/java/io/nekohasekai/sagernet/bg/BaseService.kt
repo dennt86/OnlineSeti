@@ -942,7 +942,7 @@ class BaseService {
                 // requirement must leave the ordinary AutoSelector members available and must
                 // never fail the VPN service.
                 val tokenReady = try {
-                    withTimeoutOrNull(10_000L) {
+                    withTimeoutOrNull(17_000L) {
                         runInterruptible(Dispatchers.IO) { VkRelayAccount.refreshAutoJsTokenSilently() }
                     } == true
                 } catch (cancelled: CancellationException) {
@@ -992,7 +992,7 @@ class BaseService {
                 )
             }
             if (VkRelayAccount.cachedAccessTokenForAutoJs() != null) return
-            val refreshed = withTimeoutOrNull(10_000L) {
+            val refreshed = withTimeoutOrNull(17_000L) {
                 runInterruptible(Dispatchers.IO) { VkRelayAccount.refreshAutoJsTokenSilently() }
             } == true
             if (refreshed) {
