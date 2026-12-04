@@ -19,8 +19,10 @@ object CoreLog {
 
     private const val FILE_NAME = "core.log"
     private const val PREVIOUS_FILE_NAME = "core.log.prev"
-    const val DEFAULT_SIZE_KB = 2048
+    const val DEFAULT_SIZE_KB = 8192
     private const val MIN_SIZE_KB = 50
+    private const val MAX_SIZE_KB = 16384
+    private const val HISTORY_SIZE_BYTES = 16 * 1024 * 1024
 
     private val lock = Any()
     // Core logs include DNS lookups and connection destinations; keep credentials and browsing
@@ -36,7 +38,7 @@ object CoreLog {
     /** logBufSize KB (the long-press setting), [DEFAULT_SIZE_KB] while unset. */
     private fun readMaxSizeBytes(): Long {
         val kb = runCatching { DataStore.logBufSize }.getOrDefault(0)
-        return (if (kb <= 0) DEFAULT_SIZE_KB else kb.coerceAtLeast(MIN_SIZE_KB)) * 1024L
+        return (if (kb <= 0) DEFAULT_SIZE_KB else kb.coerceIn(MIN_SIZE_KB, MAX_SIZE_KB)) * 1024L
     }
 
     // "panic" keeps the file empty, the way the old "none" level did.
@@ -96,7 +98,7 @@ object CoreLog {
         }
     }
 
-    /** A new :bg process: the previous session moves to core.log.prev, so a crashed service's log survives. */
+    /** A new :bg process archives this session; keep a bounded history across repeated crashes/restarts. */
     fun newSession() {
         synchronized(lock) {
             runCatching {
@@ -105,7 +107,14 @@ object CoreLog {
                 try {
                     if (channel.size() > 0) {
                         // Migrate logs written by older app versions, which persisted raw configs.
-                        previousFile.writeBytes(sanitize(file.readBytes()))
+                        val oldHistory = if (previousFile.isFile) sanitize(previousFile.readBytes()) else ByteArray(0)
+                        val session = sanitize(file.readBytes())
+                        val marker = "\n[Info] ----- Previous service session -----\n".toByteArray()
+                        val combined = ByteArray(oldHistory.size + marker.size + session.size)
+                        oldHistory.copyInto(combined)
+                        marker.copyInto(combined, oldHistory.size)
+                        session.copyInto(combined, oldHistory.size + marker.size)
+                        previousFile.writeBytes(trimHistory(combined, HISTORY_SIZE_BYTES))
                         channel.truncate(0)
                     } else if (previousFile.isFile) {
                         // A previous log may outlive a process restart even when this session has no entries.
@@ -116,6 +125,14 @@ object CoreLog {
                 }
             }.onFailure { stream = null }
         }
+    }
+
+    private fun trimHistory(bytes: ByteArray, maxBytes: Int): ByteArray {
+        if (bytes.size <= maxBytes) return bytes
+        val offset = bytes.size - maxBytes
+        val nextLine = bytes.indexOf('\n'.code.toByte(), offset)
+        val start = if (nextLine < 0) bytes.size else nextLine + 1
+        return bytes.copyOfRange(start, bytes.size)
     }
 
     /** Clears both the current and the previous session. */

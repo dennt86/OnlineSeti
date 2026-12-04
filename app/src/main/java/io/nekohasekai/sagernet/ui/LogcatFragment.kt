@@ -145,7 +145,7 @@ class LogcatFragment : ToolbarFragment(R.layout.layout_logcat),
     }
 
     private suspend fun reloadSession() {
-        val text = withContext(Dispatchers.IO) { String(CoreLog.read(50 * 1024)) }
+        val text = withContext(Dispatchers.IO) { String(CoreLog.read(512 * 1024)) }
         if (lastLog == text || binding.textview.hasSelection()) return
         val follow = lastLog == null || !binding.scroolview.canScrollVertically(1)
         lastLog = text
