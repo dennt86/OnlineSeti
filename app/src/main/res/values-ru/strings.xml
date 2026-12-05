@@ -1380,6 +1380,7 @@
     <string name="mobile_update_available">Доступно обновление · %1$s</string>
     <string name="mobile_update_available_summary">Нажмите, чтобы посмотреть и установить новую версию</string>
     <string name="mobile_update_manual_summary">Проверить и установить последнюю версию</string>
+    <string name="mobile_update_browser_summary">Открыть страницу релизов на GitHub</string>
     <string name="update_notification_ready">Обновление готово</string>
     <string name="update_notification_tap_install">Нажмите для установки</string>
     <string name="update_permission_message">Для установки обновления Onlineseti VPN нужно разрешить установку приложений. Включите разрешение на следующем экране и вернитесь.</string>

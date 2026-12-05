@@ -21,7 +21,9 @@ import androidx.lifecycle.repeatOnLifecycle
 import app.qthrone.mobile.BuildConfig
 import app.qthrone.mobile.R
 import app.qthrone.mobile.database.DataStore
+import app.qthrone.mobile.ktx.launchCustomTab
 import app.qthrone.mobile.update.UpdateActivity
+import app.qthrone.mobile.update.UpdateChecker
 import app.qthrone.mobile.update.UpdateAvailability
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -201,15 +203,20 @@ class MobileMoreFragment : ToolbarFragment() {
         }
 
         section("ПРИЛОЖЕНИЕ")
-        if (BuildConfig.IN_APP_UPDATER) {
+        run {
             val baseTitle = getString(R.string.mobile_update_title)
-            val baseDescription = "Версия ${BuildConfig.VERSION_NAME} · проверить и установить"
+            val baseDescription = if (BuildConfig.IN_APP_UPDATER) {
+                "Версия ${BuildConfig.VERSION_NAME} · проверить и установить"
+            } else {
+                getString(R.string.mobile_update_browser_summary)
+            }
             entry(
                 R.drawable.ic_mobile_refresh,
                 baseTitle,
                 baseDescription,
                 callback = {
-                UpdateActivity.start(requireContext())
+                    if (BuildConfig.IN_APP_UPDATER) UpdateActivity.start(requireContext())
+                    else requireContext().launchCustomTab(UpdateChecker.RELEASES_PAGE)
                 },
                 onBound = { titleView, descriptionView, card ->
                 val accent = MobilePalette.accent(context)
