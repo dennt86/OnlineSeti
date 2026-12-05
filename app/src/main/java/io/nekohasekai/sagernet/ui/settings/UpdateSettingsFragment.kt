@@ -7,6 +7,8 @@ import app.qthrone.mobile.R
 import app.qthrone.mobile.update.UpdateActivity
 import app.qthrone.mobile.update.UpdateScheduler
 import app.qthrone.mobile.update.UpdateManager
+import app.qthrone.mobile.update.UpdateAvailability
+import app.qthrone.mobile.database.DataStore
 import app.qthrone.mobile.BuildConfig
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
@@ -29,7 +31,23 @@ class UpdateSettingsFragment : SettingsScreenFragment(R.xml.settings_updates) {
             UpdateScheduler.schedule(enabled=value as Boolean)
             true
         }
-        pref<Preference>("qmobileUpdate").setOnPreferenceClickListener {
+        val updateAction = pref<Preference>("qmobileUpdate")
+        fun renderUpdateAction() {
+            if (UpdateAvailability.isAvailable()) {
+                updateAction.title = getString(R.string.mobile_update_available, DataStore.updateAvailableVersionName)
+                updateAction.summary = getString(R.string.mobile_update_available_summary)
+            } else {
+                updateAction.title = getString(R.string.update_check)
+                updateAction.summary = getString(R.string.mobile_update_manual_summary)
+            }
+        }
+        renderUpdateAction()
+        lifecycleScope.launch {
+            repeatOnLifecycle(Lifecycle.State.STARTED) {
+                UpdateManager.state.collect { renderUpdateAction() }
+            }
+        }
+        updateAction.setOnPreferenceClickListener {
             startActivity(Intent(requireContext(),UpdateActivity::class.java))
             true
         }

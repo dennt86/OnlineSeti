@@ -16,7 +16,8 @@ import app.qthrone.mobile.R
 @SuppressLint("MissingPermission")
 object UpdateNotifications {
 
-    private const val CHANNEL = "app-update"
+    // A new channel lets Android apply visible default importance to users who had the old low-importance channel.
+    private const val CHANNEL = "app-update-v2"
     private const val ID_AVAILABLE = 0x75_01
     private const val ID_PROGRESS = 0x75_02
 
@@ -24,7 +25,7 @@ object UpdateNotifications {
         if (Build.VERSION.SDK_INT >= 26) {
             context.getSystemService(NotificationManager::class.java).createNotificationChannel(
                 NotificationChannel(
-                    CHANNEL, context.getString(R.string.update_notification_channel), NotificationManager.IMPORTANCE_LOW
+                    CHANNEL, context.getString(R.string.update_notification_channel), NotificationManager.IMPORTANCE_DEFAULT
                 )
             )
         }

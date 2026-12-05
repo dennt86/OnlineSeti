@@ -20,6 +20,9 @@ class UpdateReceiver : BroadcastReceiver() {
             ACTION_CANCEL -> UpdateManager.cancel()
             ACTION_SKIP -> {
                 DataStore.updateSkippedVersionCode = intent.getLongExtra(EXTRA_VERSION_CODE, 0)
+                if (DataStore.updateAvailableVersionCode == DataStore.updateSkippedVersionCode) {
+                    UpdateAvailability.clear()
+                }
                 UpdateNotifications.cancelAvailable(context)
             }
         }

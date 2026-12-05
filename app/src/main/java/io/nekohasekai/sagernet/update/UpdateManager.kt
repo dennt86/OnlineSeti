@@ -69,7 +69,10 @@ object UpdateManager {
     /** Main-process start: leftovers of a finished or interrupted update. */
     fun onAppStart(context: Context) {
         scope.launch { updateDir(context).deleteRecursively() }
-        if (BuildConfig.IN_APP_UPDATER) UpdateScheduler.schedule(keepExisting = true)
+        if (BuildConfig.IN_APP_UPDATER) {
+            UpdateScheduler.schedule(keepExisting = true)
+            UpdateScheduler.checkNow()
+        }
     }
 
     @Synchronized
@@ -80,8 +83,13 @@ object UpdateManager {
             val result = UpdateChecker.check(app)
             ensureActive()
             _state.value = when (result) {
-                is UpdateChecker.Result.UpToDate -> State.UpToDate
-                is UpdateChecker.Result.Available -> State.Available(result.offer)
+                is UpdateChecker.Result.UpToDate -> State.UpToDate.also {
+                    UpdateAvailability.clear()
+                    UpdateNotifications.cancelAvailable(app)
+                }
+                is UpdateChecker.Result.Available -> State.Available(result.offer).also {
+                    UpdateAvailability.remember(result.offer)
+                }
                 is UpdateChecker.Result.Failed -> State.Failed(null, result.message)
             }
         }
@@ -191,7 +199,11 @@ object UpdateManager {
                 UpdateNotifications.installPrompt(context, confirm)
             }
 
-            PackageInstaller.STATUS_SUCCESS -> _state.value = State.Idle
+            PackageInstaller.STATUS_SUCCESS -> {
+                UpdateAvailability.clear()
+                UpdateNotifications.cancelAvailable(context)
+                _state.value = State.Idle
+            }
 
             PackageInstaller.STATUS_FAILURE_ABORTED -> fail(offer, context.getString(R.string.update_install_cancelled))
 

@@ -70,6 +70,10 @@ object DataStore : OnPreferenceDataStoreChangeListener {
     // Daily release checks are on by default; users can still turn them off in Update settings.
     var updateCheckAuto by configurationStore.boolean(Key.UPDATE_CHECK_AUTO) { true }
     var updateSkippedVersionCode by configurationStore.long(Key.UPDATE_SKIPPED_VERSION_CODE)
+    /** Latest version found by the background checker; shared with :bg through the settings database. */
+    var updateAvailableVersionCode by configurationStore.long(Key.UPDATE_AVAILABLE_VERSION_CODE)
+    var updateAvailableVersionName by configurationStore.string(Key.UPDATE_AVAILABLE_VERSION_NAME) { "" }
+    var updateLastAutoCheckAt by configurationStore.long(Key.UPDATE_LAST_AUTO_CHECK_AT)
     /** The profile id to restart once after an in-app update, 0 = none. */
     var resumeAfterUpdate by configurationStore.long(Key.RESUME_AFTER_UPDATE)
     var batteryPromptShown by configurationStore.boolean(Key.BATTERY_PROMPT_SHOWN)

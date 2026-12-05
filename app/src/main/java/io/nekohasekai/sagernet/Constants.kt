@@ -60,6 +60,9 @@ object Key {
 
     const val UPDATE_CHECK_AUTO = "updateCheckAuto"
     const val UPDATE_SKIPPED_VERSION_CODE = "updateSkippedVersionCode"
+    const val UPDATE_AVAILABLE_VERSION_CODE = "updateAvailableVersionCode"
+    const val UPDATE_AVAILABLE_VERSION_NAME = "updateAvailableVersionName"
+    const val UPDATE_LAST_AUTO_CHECK_AT = "updateLastAutoCheckAt"
     const val RESUME_AFTER_UPDATE = "resumeAfterUpdate"
     const val BATTERY_PROMPT_SHOWN = "batteryPromptShown"
     const val LOG_EXPORT_REDACT = "logExportRedact"

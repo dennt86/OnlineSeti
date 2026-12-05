@@ -15,13 +15,38 @@ import android.widget.ScrollView
 import android.widget.TextView
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.lifecycleScope
+import androidx.lifecycle.repeatOnLifecycle
 import app.qthrone.mobile.BuildConfig
 import app.qthrone.mobile.R
+import app.qthrone.mobile.database.DataStore
 import app.qthrone.mobile.update.UpdateActivity
+import app.qthrone.mobile.update.UpdateAvailability
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 
 /** A grouped, easy-to-scan home for secondary app destinations. */
 class MobileMoreFragment : ToolbarFragment() {
+    private var refreshUpdateEntry: (() -> Unit)? = null
     private fun dp(n: Int) = (n * resources.displayMetrics.density).toInt()
+
+    override fun onDestroyView() {
+        refreshUpdateEntry = null
+        super.onDestroyView()
+    }
+
+    override fun onViewCreated(view: View, state: Bundle?) {
+        super.onViewCreated(view, state)
+        lifecycleScope.launch {
+            repeatOnLifecycle(Lifecycle.State.STARTED) {
+                while (true) {
+                    refreshUpdateEntry?.invoke()
+                    delay(15_000)
+                }
+            }
+        }
+    }
 
     override fun onCreateView(inflater: LayoutInflater, container: ViewGroup?, state: Bundle?): View {
         val context = requireContext()
@@ -86,7 +111,13 @@ class MobileMoreFragment : ToolbarFragment() {
             content.addView(heading)
         }
 
-        fun entry(icon: Int, title: String, description: String, callback: () -> Unit) {
+        fun entry(
+            icon: Int,
+            title: String,
+            description: String,
+            onBound: ((TextView, TextView, LinearLayout) -> Unit)? = null,
+            callback: () -> Unit,
+        ) {
             val card = LinearLayout(context).apply {
                 orientation = LinearLayout.HORIZONTAL
                 gravity = Gravity.CENTER_VERTICAL
@@ -114,18 +145,20 @@ class MobileMoreFragment : ToolbarFragment() {
                 addView(iconTile, LinearLayout.LayoutParams(dp(46), dp(46)).apply { marginEnd = dp(13) })
 
                 val copy = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL }
-                copy.addView(TextView(context).apply {
+                val titleView = TextView(context).apply {
                     text = title
                     textSize = 15f
                     setTextColor(MobilePalette.text)
                     setTypeface(typeface, Typeface.BOLD)
-                })
-                copy.addView(TextView(context).apply {
+                }
+                val descriptionView = TextView(context).apply {
                     text = description
                     textSize = 12f
                     setTextColor(MobilePalette.muted)
                     setPadding(0, dp(4), 0, 0)
-                })
+                }
+                copy.addView(titleView)
+                copy.addView(descriptionView)
                 addView(copy, LinearLayout.LayoutParams(0, -2, 1f))
                 addView(TextView(context).apply {
                     text = "›"
@@ -136,6 +169,8 @@ class MobileMoreFragment : ToolbarFragment() {
                 })
             }
             content.addView(card, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(8) })
+            onBound?.invoke(card.getChildAt(1).let { (it as LinearLayout).getChildAt(0) as TextView },
+                card.getChildAt(1).let { (it as LinearLayout).getChildAt(1) as TextView }, card)
         }
 
         val host = requireActivity() as MainActivity
@@ -167,13 +202,37 @@ class MobileMoreFragment : ToolbarFragment() {
 
         section("ПРИЛОЖЕНИЕ")
         if (BuildConfig.IN_APP_UPDATER) {
+            val baseTitle = getString(R.string.mobile_update_title)
+            val baseDescription = "Версия ${BuildConfig.VERSION_NAME} · проверить и установить"
             entry(
                 R.drawable.ic_mobile_refresh,
-                "Обновление приложения",
-                "Версия ${BuildConfig.VERSION_NAME} · проверить и установить",
-            ) {
+                baseTitle,
+                baseDescription,
+                callback = {
                 UpdateActivity.start(requireContext())
-            }
+                },
+                onBound = { titleView, descriptionView, card ->
+                val accent = MobilePalette.accent(context)
+                fun refresh() {
+                    val available = UpdateAvailability.isAvailable()
+                    val version = DataStore.updateAvailableVersionName
+                    titleView.text = if (available) getString(R.string.mobile_update_available, version) else baseTitle
+                    descriptionView.text = if (available) getString(R.string.mobile_update_available_summary)
+                    else baseDescription
+                    titleView.setTextColor(if (available) accent else MobilePalette.text)
+                    card.background = GradientDrawable().apply {
+                        setColor(if (available) android.graphics.Color.argb(
+                            28, android.graphics.Color.red(accent), android.graphics.Color.green(accent),
+                            android.graphics.Color.blue(accent),
+                        ) else MobilePalette.surface)
+                        cornerRadius = dp(17).toFloat()
+                        if (available) setStroke(dp(2), accent)
+                    }
+                }
+                refreshUpdateEntry = ::refresh
+                refresh()
+                },
+            )
         }
         entry(R.drawable.ic_mobile_info, "О приложении", "Версия, лицензии и информация") {
             host.displayFragmentWithId(R.id.nav_about)
