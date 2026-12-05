@@ -647,6 +647,9 @@ class MainActivity : ThemedActivity(),
     // ONLY do UI update here, write DB in bg process
     override fun cbSpeedUpdate(stats: SpeedDisplayData) {
         binding.stats.updateSpeed(stats.txRateProxy, stats.rxRateProxy)
+        MobileDashboardFragment.onTrafficUpdate(
+            stats.txRateProxy, stats.rxRateProxy, stats.txTotal, stats.rxTotal,
+        )
     }
 
     override suspend fun cbTrafficUpdate(data: TrafficDataBatch) {

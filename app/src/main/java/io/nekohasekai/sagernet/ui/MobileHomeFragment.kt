@@ -148,10 +148,24 @@ class MobileHomeFragment : ToolbarFragment() {
     private var observer: InvalidationTracker.Observer? = null
     private var openSwipe: MobileSwipeTile? = null
     private fun dp(n: Int) = (n * resources.displayMetrics.density).toInt()
-    private fun tile(selected: Boolean = false) = GradientDrawable().apply {
-        setColor(if (selected) androidx.core.graphics.ColorUtils.blendARGB(surface,blue,.16f) else surface)
+    private fun tile(selected: Boolean = false, latency: Int = 0) = GradientDrawable().apply {
+        val latencyTint = if (latency == 0) 0 else ProxyEntity(latency = latency).latencyColor()
+        val tintStrength = if (selected) .34f else .30f
+        setColor(if (latencyTint != 0) androidx.core.graphics.ColorUtils.blendARGB(surface, latencyTint, tintStrength)
+            else if (selected) androidx.core.graphics.ColorUtils.blendARGB(surface, blue, .16f) else surface)
         cornerRadius = dp(5).toFloat()
-        setStroke(dp(1), if (selected) blue else Color.argb(45, 103, 116, 128))
+        setStroke(dp(1), when {
+            selected -> blue
+            latencyTint != 0 -> Color.argb(210, Color.red(latencyTint), Color.green(latencyTint), Color.blue(latencyTint))
+            else -> Color.argb(45, 103, 116, 128)
+        })
+    }
+    private fun profileLatency(id: Long): Int {
+        val holder = latencyViews[id]
+        val state = TestSessionClient.state.value
+        val result = state.rows[id].takeUnless { state.testCurrent }
+        if (result?.failed == true || (result?.error?.isNotEmpty() == true && !ProxyEntity.isTestAborted(result.error))) return -1
+        return result?.takeIf { it.ok && it.latency > 0 }?.latency ?: (holder?.tag as? Int ?: 0)
     }
     private fun text(value: String, size: Float = 16f, color: Int = MobilePalette.text) = TextView(requireContext()).apply {
         text = value; textSize = size; setTextColor(color)
@@ -584,7 +598,7 @@ class MobileHomeFragment : ToolbarFragment() {
                         setOnClickListener {
                             DataStore.selectedProxy = profile.id
                             if (DataStore.serviceState.connected) SagerNet.reloadService()
-                            profileRows.forEach { (id,view) -> view.background=tile(id==profile.id); MobileFeedback.apply(view) }
+                            profileRows.forEach { (id,view) -> view.background=tile(id==profile.id, profileLatency(id)); MobileFeedback.apply(view) }
                         }
                     }
                     profileRows[profile.id]=row
@@ -706,7 +720,7 @@ class MobileHomeFragment : ToolbarFragment() {
         updateAutoSelectorCard(AutoSelectorClient.status.value)
         if(renderedSelectedProxy != DataStore.selectedProxy) {
             renderedSelectedProxy=DataStore.selectedProxy
-            profileRows.forEach { (id, row) -> row.background=tile(id==renderedSelectedProxy); MobileFeedback.apply(row) }
+            profileRows.forEach { (id, row) -> row.background=tile(id==renderedSelectedProxy, profileLatency(id)); MobileFeedback.apply(row) }
         }
         val state = DataStore.serviceState
         if(!state.connected || currentPingConnectionAt != DataStore.mobileConnectedAt || lastSubscriptionRefresh != SubscriptionReportDialog.refreshEpoch) {
@@ -769,17 +783,23 @@ class MobileHomeFragment : ToolbarFragment() {
             val result=state.rows[id].takeUnless { state.testCurrent }
             val busy=id in TestSessionClient.queuedProfiles.value || (state.running && result != null && result.phase != app.qthrone.mobile.ui.test.RowPhase.DONE)
             val latency=result?.takeIf { it.ok }?.latency ?: (holder.tag as? Int ?: 0)
-            val unavailable=result?.failed==true || (result?.error?.isNotEmpty()==true && !ProxyEntity.isTestAborted(result.error))
+            val unavailable=result?.failed==true || (result?.error?.isNotEmpty()==true && !ProxyEntity.isTestAborted(result.error)) || latency < 0
             val label=if(unavailable) getString(R.string.qmobile_unavailable) else if(latency>0) "$latency ms" else ""
-            val marker=if(busy) "busy" else label
+            val colorLatency=if(busy) 0 else if(unavailable) -1 else latency
+            val marker="${if(busy) "busy" else label}:$colorLatency"
             val previous=holder.contentDescription?.toString()
             if(previous==marker) return@forEach
             holder.contentDescription=marker
+            profileRows[id]?.background=tile(id==DataStore.selectedProxy, colorLatency)
             holder.removeAllViews()
             if(busy) holder.addView(ProgressBar(requireContext()).apply {
                 indeterminateTintList=android.content.res.ColorStateList.valueOf(blue)
             },FrameLayout.LayoutParams(dp(20),dp(20),Gravity.CENTER))
-            else holder.addView(text(label,12f,if(unavailable) muted else Color.rgb(128,192,139)).apply {
+            else holder.addView(text(label,12f,when {
+                unavailable -> ProxyEntity(latency = -1).latencyColor()
+                latency > 0 -> ProxyEntity(latency = latency).latencyColor()
+                else -> muted
+            }).apply {
                 gravity=Gravity.CENTER;setPadding(0,0,0,0)
                 if(previous=="busy") { alpha=0f;animate().alpha(1f).setDuration(180).start() }
             },FrameLayout.LayoutParams(-1,-1))

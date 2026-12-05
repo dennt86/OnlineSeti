@@ -18,6 +18,7 @@ import android.widget.ProgressBar
 import android.widget.ScrollView
 import android.widget.TextView
 import android.widget.Toast
+import android.text.format.Formatter
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.lifecycle.lifecycleScope
@@ -56,6 +57,8 @@ class MobileDashboardFragment : ToolbarFragment() {
     private var selectedMeta: TextView? = null
     private var autoBadge: TextView? = null
     private var switchText: TextView? = null
+    private var trafficText: TextView? = null
+    private var sessionTrafficText: TextView? = null
     private var availableValue: TextView? = null
     private var routingValue: TextView? = null
     private var appRoutingValue: TextView? = null
@@ -73,7 +76,8 @@ class MobileDashboardFragment : ToolbarFragment() {
         val context = requireContext()
         val column = LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(dp(19), dp(8), dp(19), dp(22))
+            // Leave room to scroll the last cards clear of the fixed bottom navigation bar.
+            setPadding(dp(19), dp(8), dp(19), dp(96))
             background = MobileHomeBackdrop()
         }
         val scroll = ScrollView(context).apply {
@@ -175,7 +179,41 @@ class MobileDashboardFragment : ToolbarFragment() {
         }
         powerControl.addView(powerProgress, FrameLayout.LayoutParams(dp(42), dp(42), Gravity.CENTER))
         MobileFeedback.apply(powerControl, circle = true)
-        connectCard.addView(powerControl, LinearLayout.LayoutParams(dp(104), dp(104)).apply { bottomMargin = dp(10) })
+        val trafficSummary = LinearLayout(context).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(10), dp(7), dp(10), dp(7))
+            background = roundedOutline(16)
+            contentDescription = "Текущая скорость и трафик за сессию"
+        }
+        fun trafficMetric(title: String, accent: Int, assign: (TextView) -> Unit): View {
+            return LinearLayout(context).apply {
+                orientation = LinearLayout.VERTICAL
+                gravity = Gravity.CENTER
+                addView(TextView(context).apply {
+                    text = title; textSize = 8f; letterSpacing = .04f; gravity = Gravity.CENTER
+                    setTextColor(accent); setTypeface(typeface, Typeface.BOLD); maxLines = 1
+                })
+                TextView(context).also { value ->
+                    value.textSize = 9f; value.gravity = Gravity.CENTER; value.maxLines = 1
+                    value.ellipsize = android.text.TextUtils.TruncateAt.END
+                    value.setTextColor(MobilePalette.text); value.setTypeface(Typeface.DEFAULT, Typeface.BOLD)
+                    value.setPadding(0, dp(3), 0, 0)
+                    assign(value)
+                    addView(value, LinearLayout.LayoutParams(-1, -2))
+                }
+            }
+        }
+        trafficSummary.addView(trafficMetric("СКОРОСТЬ", green) { trafficText = it },
+            LinearLayout.LayoutParams(0, -1, 1f))
+        trafficSummary.addView(View(context).apply {
+            setBackgroundColor(if (MobilePalette.light) Color.argb(45, 50, 70, 90) else Color.argb(90, 150, 180, 210))
+        }, LinearLayout.LayoutParams(dp(1), dp(32)))
+        trafficSummary.addView(trafficMetric("ЗА СЕССИЮ", MobilePalette.accent(context)) { sessionTrafficText = it },
+            LinearLayout.LayoutParams(0, -1, 1f))
+        connectCard.addView(powerControl, LinearLayout.LayoutParams(dp(104), dp(104)).apply {
+            topMargin = dp(8); bottomMargin = dp(8)
+        })
         powerCaption = TextView(context).apply {
             text = "Нажмите, чтобы подключиться"; textSize = 16f; gravity = Gravity.CENTER
             setTextColor(MobilePalette.text); setTypeface(typeface, Typeface.BOLD)
@@ -186,7 +224,8 @@ class MobileDashboardFragment : ToolbarFragment() {
             setPadding(0, dp(4), 0, 0)
         }
         connectCard.addView(elapsed)
-        column.addView(connectCard, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(14) })
+        column.addView(connectCard, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(8) })
+        column.addView(trafficSummary, LinearLayout.LayoutParams(-1, dp(58)).apply { bottomMargin = dp(14) })
 
         if (BuildConfig.BUILD_TYPE == "client") {
             val vkCard = LinearLayout(context).apply {
@@ -309,17 +348,21 @@ class MobileDashboardFragment : ToolbarFragment() {
 
         }
 
-        column.addView(summaryCard("МАРШРУТИЗАЦИЯ ПРИЛОЖЕНИЙ", "Настроить исключения") {
+        val compactSettings = LinearLayout(context).apply { orientation = LinearLayout.HORIZONTAL }
+        compactSettings.addView(summaryCard("ПРИЛОЖЕНИЯ", "Настроить") {
             startActivity(Intent(requireContext(), AppManagerActivity::class.java))
         }.also {
             appRoutingCard = it
+            it.background = summaryTintSurface(MobilePalette.accent(context), Color.rgb(14, 45, 79), Color.rgb(235, 246, 252))
             appRoutingValue = it.tag as? TextView
-        }, LinearLayout.LayoutParams(-1, dp(62)).apply { topMargin = dp(10) })
-
-        column.addView(summaryCard("СЕРВИСЫ РОССИИ", "Настроить") {
+        }, LinearLayout.LayoutParams(0, dp(78), 1f).apply { marginEnd = dp(5) })
+        compactSettings.addView(summaryCard("СЕРВИСЫ РФ", "Настроить") {
             startActivity(Intent(requireContext(), RussianServicesActivity::class.java))
-        }.also { russianServicesValue = it.tag as? TextView },
-            LinearLayout.LayoutParams(-1, dp(62)).apply { topMargin = dp(9) })
+        }.also {
+            it.background = summaryTintSurface(green, Color.rgb(13, 48, 47), Color.rgb(233, 248, 241))
+            russianServicesValue = it.tag as? TextView
+        }, LinearLayout.LayoutParams(0, dp(78), 1f).apply { marginStart = dp(5) })
+        column.addView(compactSettings, LinearLayout.LayoutParams(-1, dp(78)).apply { topMargin = dp(10) })
 
         val support = LinearLayout(context).apply {
             gravity = Gravity.CENTER; background = roundedOutline(); setPadding(dp(12), dp(11), dp(12), dp(11))
@@ -399,6 +442,32 @@ class MobileDashboardFragment : ToolbarFragment() {
         updateSelector(lastStatus)
         updateEmergencyRouteButton()
         updateRussianServicesSummary()
+        updateTrafficDisplay()
+    }
+
+    private fun updateTrafficDisplay() {
+        val target = trafficText ?: return
+        val snapshot = latestTraffic
+        val connected = DataStore.serviceState.connected
+        target.text = "↑ ${formatRate(if (connected) snapshot.txRate else 0)}   ↓ ${formatRate(if (connected) snapshot.rxRate else 0)}"
+        target.alpha = if (connected) 1f else .62f
+        sessionTrafficText?.text = if (connected) {
+            "↑ ${Formatter.formatFileSize(requireContext(), snapshot.txTotal)}   ↓ ${Formatter.formatFileSize(requireContext(), snapshot.rxTotal)}"
+        } else "↑ —   ↓ —"
+    }
+
+    private fun formatRate(bytesPerSecond: Long): String =
+        "${Formatter.formatFileSize(requireContext(), bytesPerSecond)}/с"
+
+    companion object {
+        private data class TrafficSnapshot(val txRate: Long, val rxRate: Long, val txTotal: Long, val rxTotal: Long)
+        @Volatile private var latestTraffic = TrafficSnapshot(0, 0, 0, 0)
+        fun onTrafficUpdate(txRate: Long, rxRate: Long, txTotal: Long, rxTotal: Long) {
+            latestTraffic = TrafficSnapshot(
+                txRate.coerceAtLeast(0), rxRate.coerceAtLeast(0),
+                txTotal.coerceAtLeast(0), rxTotal.coerceAtLeast(0),
+            )
+        }
     }
 
     private fun startPowerPulse() {
@@ -530,10 +599,10 @@ class MobileDashboardFragment : ToolbarFragment() {
                 "$selectedCount приложений направляются напрямую в обход туннеля. Они всё ещё могут определить, что VPN включён. Нажмите, чтобы настроить."
             }
         } else if (DataStore.proxyApps) {
-            appRoutingValue?.text = if (selectedCount == 0) "Список VPN пуст" else "Через VPN · $selectedCount"
+            appRoutingValue?.text = if (selectedCount == 0) "Не выбрано" else "Через VPN · $selectedCount"
             appRoutingCard?.contentDescription = "Через VPN идут только приложения из списка. Нажмите, чтобы настроить."
         } else {
-            appRoutingValue?.text = "Все приложения через VPN"
+            appRoutingValue?.text = "Все через VPN"
             appRoutingCard?.contentDescription = "Все приложения используют VPN. Нажмите, чтобы настроить исключения."
         }
     }
@@ -542,10 +611,10 @@ class MobileDashboardFragment : ToolbarFragment() {
         val apps = DataStore.russianAppsDirect
         val sites = DataStore.russianSitesCellularDirect
         russianServicesValue?.text = when {
-            apps && sites -> "Приложения и сайты · мобильная сеть"
-            apps -> "Приложения · сайты по Wi‑Fi"
+            apps && sites -> "Приложения + сайты"
+            apps -> "Приложения"
             sites -> "Сайты · мобильная сеть"
-            else -> "Настроить прямой доступ"
+            else -> "Не настроено"
         }
     }
 
@@ -578,6 +647,11 @@ class MobileDashboardFragment : ToolbarFragment() {
     private fun roundedOutline(radius: Int = 15) = GradientDrawable().apply {
         setColor(if (MobilePalette.light) MobilePalette.surface else Color.rgb(12, 34, 64))
         cornerRadius = dp(radius).toFloat(); setStroke(dp(1), lineColor)
+    }
+    private fun summaryTintSurface(tint: Int, darkFill: Int, lightFill: Int) = GradientDrawable().apply {
+        setColor(if (MobilePalette.light) lightFill else darkFill)
+        cornerRadius = dp(17).toFloat()
+        setStroke(dp(1), Color.argb(150, Color.red(tint), Color.green(tint), Color.blue(tint)))
     }
     private fun connectSurface() = GradientDrawable(GradientDrawable.Orientation.TL_BR,
         if (MobilePalette.light) intArrayOf(MobilePalette.surface, MobilePalette.surface)

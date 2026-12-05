@@ -129,7 +129,7 @@ class AboutFragment : ToolbarFragment(R.layout.layout_about) {
                                 .text(R.string.project_website)
                                 .setOnClickAction {
                                     requireContext().launchCustomTab(
-                                        "https://openseti.ru"
+                                        "https://github.com/dennt86/OnlineSeti"
                                     )
                                 }
                                 .build())
