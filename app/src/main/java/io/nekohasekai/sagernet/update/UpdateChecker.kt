@@ -47,7 +47,7 @@ object UpdateChecker {
         val assets: List<Asset>,
     )
 
-    class ManifestAsset(val name: String, val size: Long, val sha256: String)
+    class ManifestAsset(val name: String, val size: Long, val sha256: String, val signerSha256: String)
 
     /**
      * The newest eligible release. [apk] and [expected] are set when it can be installed in-app; otherwise
@@ -139,9 +139,14 @@ object UpdateChecker {
             return browserOnly(installedAbi, context.getString(R.string.update_reason_no_abi, wanted))
         }
         val entry = assets.getJSONObject(abi)
-        val expected = ManifestAsset(entry.getString("name"), entry.getLong("size"), entry.getString("sha256").lowercase())
+        val expected = ManifestAsset(
+            entry.getString("name"), entry.getLong("size"), entry.getString("sha256").lowercase(),
+            manifest.optString("signerSha256").lowercase(),
+        )
         if (!safeAssetName.matches(expected.name) || expected.size !in 1..MAX_APK_BYTES ||
-            !expected.sha256.matches(Regex("[0-9a-f]{64}"))) {
+            !expected.sha256.matches(Regex("[0-9a-f]{64}")) ||
+            !expected.signerSha256.matches(Regex("[0-9a-f]{64}")) ||
+            BuildConfig.UPDATE_SIGNER_SHA256.isEmpty() || expected.signerSha256 != BuildConfig.UPDATE_SIGNER_SHA256) {
             throw IOException("Update manifest of ${release.tag} contains invalid APK metadata")
         }
         val apk = release.assets.firstOrNull { it.name == expected.name && it.size == expected.size }

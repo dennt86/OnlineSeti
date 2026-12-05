@@ -22,16 +22,24 @@ object UpdateVerifier {
         if (sha256(file) != expected.sha256) reject(context, R.string.update_error_sha256)
 
         val pm = context.packageManager
-        val archive = archiveInfo(pm, file) ?: reject(context, R.string.update_error_parse)
+        val archive = archiveInfo(pm, file)
+        val installedSigners = signers(installedInfo(pm, context.packageName))
+            ?: reject(context, R.string.update_error_signature)
+        val pin = BuildConfig.UPDATE_SIGNER_SHA256
+        if (pin.isEmpty() || expected.signerSha256 != pin || installedSigners != setOf(pin)) {
+            reject(context, R.string.update_error_pin)
+        }
+        // Some Android/OEM package parsers reject an otherwise installable APK (notably large split
+        // APKs). The manifest hash and pinned signer authenticate the exact bytes; PackageInstaller
+        // still checks the package identity, version and update signature before replacing the app.
+        if (archive == null) return
         if (archive.packageName != context.packageName) reject(context, R.string.update_error_package)
         val code = PackageInfoCompat.getLongVersionCode(archive)
         if (code != offer.versionCode || code <= BuildConfig.VERSION_CODE) reject(context, R.string.update_error_version)
 
         val archiveSigners = signers(archive) ?: reject(context, R.string.update_error_parse)
-        val installedSigners = signers(installedInfo(pm, context.packageName))
-        if (installedSigners == null || archiveSigners != installedSigners) reject(context, R.string.update_error_signature)
-        val pin = BuildConfig.UPDATE_SIGNER_SHA256
-        if (pin.isNotEmpty() && archiveSigners != setOf(pin)) reject(context, R.string.update_error_pin)
+        if (archiveSigners != installedSigners) reject(context, R.string.update_error_signature)
+        if (archiveSigners != setOf(pin)) reject(context, R.string.update_error_pin)
     }
 
     fun sha256(file: File): String {
