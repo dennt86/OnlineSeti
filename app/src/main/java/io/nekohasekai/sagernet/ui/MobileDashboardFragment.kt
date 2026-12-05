@@ -49,6 +49,8 @@ class MobileDashboardFragment : ToolbarFragment() {
     private var renderedPowerState: BaseService.State? = null
     private var vkAccountTitle: TextView? = null
     private var vkAccountSummary: TextView? = null
+    private var vkAccountAction: TextView? = null
+    private var vkAccountReadyForSettings = false
     private var elapsed: TextView? = null
     private var selectedServer: TextView? = null
     private var selectedMeta: TextView? = null
@@ -195,7 +197,9 @@ class MobileDashboardFragment : ToolbarFragment() {
                 isClickable = true; isFocusable = true
                 contentDescription = "Вход в VK для автоматических хешей WDTT и qWDTT"
                 setOnClickListener {
-                    startActivity(Intent(requireContext(), VkRelayActivity::class.java).putExtra("login", true))
+                    val intent = Intent(requireContext(), VkRelayActivity::class.java)
+                    if (!vkAccountReadyForSettings) intent.putExtra("login", true)
+                    startActivity(intent)
                 }
                 MobileFeedback.apply(this)
             }
@@ -217,10 +221,11 @@ class MobileDashboardFragment : ToolbarFragment() {
             }
             labels.addView(vkAccountSummary)
             vkCard.addView(labels, LinearLayout.LayoutParams(0, -2, 1f))
-            vkCard.addView(TextView(context).apply {
+            vkAccountAction = TextView(context).apply {
                 text = "Войти  ›"; textSize = 12f; setTextColor(green)
                 setTypeface(typeface, Typeface.BOLD)
-            })
+            }
+            vkCard.addView(vkAccountAction)
             column.addView(vkCard, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(12) })
         }
 
@@ -424,10 +429,16 @@ class MobileDashboardFragment : ToolbarFragment() {
         viewLifecycleOwner.lifecycleScope.launch {
             val info = withContext(Dispatchers.IO) { runCatching { VkRelayAccount.uiInfo() }.getOrNull() } ?: return@launch
             if (!isAdded) return@launch
+            vkAccountReadyForSettings = info.linked && info.autoJsTokenReady && !info.needsRelink
             vkAccountTitle?.text = when {
                 info.linked && info.autoJsTokenReady && !info.needsRelink -> "VK подключён · ${info.displayName}"
                 info.linked -> "Подтвердить вход VK"
                 else -> "Войти в VK"
+            }
+            vkAccountAction?.text = when {
+                vkAccountReadyForSettings -> "Настройки  ›"
+                info.linked -> "Подтвердить  ›"
+                else -> "Войти  ›"
             }
             vkAccountSummary?.text = when {
                 info.linked && info.autoJsTokenReady && !info.needsRelink -> "Автоматические хеши WDTT и qWDTT восстановлены"
@@ -616,7 +627,8 @@ class MobileDashboardFragment : ToolbarFragment() {
         stopPowerPulse()
         renderedPowerState = null
         powerFrame = null; powerIcon = null; powerProgress = null; powerCaption = null
-        vkAccountTitle = null; vkAccountSummary = null
+        vkAccountTitle = null; vkAccountSummary = null; vkAccountAction = null
+        vkAccountReadyForSettings = false
         super.onDestroyView()
     }
 }

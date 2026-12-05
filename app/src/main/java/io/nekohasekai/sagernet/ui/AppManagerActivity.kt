@@ -412,11 +412,7 @@ class AppManagerActivity : ThemedActivity() {
             R.id.action_export_clipboard -> {
                 val success =
                     SagerNet.trySetPrimaryClip("${DataStore.bypass}\n${DataStore.individual}")
-                Snackbar.make(
-                    binding.list,
-                    if (success) R.string.action_export_msg else R.string.action_export_err,
-                    Snackbar.LENGTH_LONG
-                ).show()
+                snackbar(if (success) R.string.action_export_msg else R.string.action_export_err).show()
                 return true
             }
 
@@ -433,16 +429,14 @@ class AppManagerActivity : ThemedActivity() {
                         ) to proxiedAppString.substring(i + 1)
                         binding.bypassGroup.check(if (enabled.toBoolean()) R.id.appProxyModeBypass else R.id.appProxyModeOn)
                         DataStore.individual = apps
-                        Snackbar.make(
-                            binding.list, R.string.action_import_msg, Snackbar.LENGTH_LONG
-                        ).show()
+                        snackbar(R.string.action_import_msg).show()
                         selectionLoaded = false
                         loadApps()
                         return true
                     } catch (_: IllegalArgumentException) {
                     }
                 }
-                Snackbar.make(binding.list, R.string.action_import_err, Snackbar.LENGTH_LONG).show()
+                snackbar(R.string.action_import_err).show()
             }
         }
         return super.onOptionsItemSelected(item)

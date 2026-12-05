@@ -10,6 +10,8 @@ import androidx.annotation.StringRes
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.app.ActivityCompat
 import androidx.core.graphics.ColorUtils
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowInsetsCompat
 import com.google.android.material.appbar.AppBarLayout
 import com.google.android.material.color.MaterialColors
 import com.google.android.material.snackbar.Snackbar
@@ -103,6 +105,7 @@ abstract class ThemedActivity : AppCompatActivity {
 
     fun snackbar(@StringRes resId: Int): Snackbar = snackbar("").setText(resId)
     fun snackbar(text: CharSequence): Snackbar = snackbarInternal(text).apply {
+        keepAboveNavigationBar()
         val density=resources.displayMetrics.density
         setTextColor(MobilePalette.text)
         setActionTextColor(MobilePalette.accent(this@ThemedActivity))
@@ -120,6 +123,38 @@ abstract class ThemedActivity : AppCompatActivity {
             textSize=14f
             MobileFeedback.apply(this)
         }
+    }
+
+    /** Edge-to-edge windows need the snackbar lifted above the gesture/three-button area. */
+    private fun Snackbar.keepAboveNavigationBar() {
+        val snackView = view
+        val originalParams = snackView.layoutParams as? android.view.ViewGroup.MarginLayoutParams ?: return
+        val originalBottom = originalParams.bottomMargin
+        fun applyBottomInset(insets: WindowInsetsCompat?) {
+            val nav = insets?.getInsets(WindowInsetsCompat.Type.navigationBars())?.bottom ?: 0
+            val ime = insets?.getInsets(WindowInsetsCompat.Type.ime())?.bottom ?: 0
+            val params = snackView.layoutParams as? android.view.ViewGroup.MarginLayoutParams ?: return
+            val desired = originalBottom + maxOf(nav, ime)
+            if (params.bottomMargin != desired) {
+                params.bottomMargin = desired
+                snackView.layoutParams = params
+            }
+        }
+        applyBottomInset(ViewCompat.getRootWindowInsets(window.decorView))
+        ViewCompat.setOnApplyWindowInsetsListener(snackView) { _, insets ->
+            applyBottomInset(insets)
+            insets
+        }
+        snackView.addOnAttachStateChangeListener(object : android.view.View.OnAttachStateChangeListener {
+            override fun onViewAttachedToWindow(v: android.view.View) {
+                applyBottomInset(ViewCompat.getRootWindowInsets(window.decorView))
+                ViewCompat.requestApplyInsets(v)
+            }
+            override fun onViewDetachedFromWindow(v: android.view.View) {
+                v.setOnApplyWindowInsetsListener(null)
+                v.removeOnAttachStateChangeListener(this)
+            }
+        })
     }
 
     internal open fun snackbarInternal(text: CharSequence): Snackbar =

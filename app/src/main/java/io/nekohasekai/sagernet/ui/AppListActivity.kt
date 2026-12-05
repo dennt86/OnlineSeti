@@ -304,11 +304,7 @@ class AppListActivity : ThemedActivity() {
 
             R.id.action_export_clipboard -> {
                 val success = SagerNet.trySetPrimaryClip(selected.joinToString("\n"))
-                Snackbar.make(
-                    binding.list,
-                    if (success) R.string.action_export_msg else R.string.action_export_err,
-                    Snackbar.LENGTH_LONG
-                ).show()
+                snackbar(if (success) R.string.action_export_msg else R.string.action_export_err).show()
                 return true
             }
 
@@ -317,12 +313,12 @@ class AppListActivity : ThemedActivity() {
                 val lines = SagerNet.getClipboardText().lines().map { it.trim() }.filter { it.isNotEmpty() }
                     .let { if (it.firstOrNull() == "true" || it.firstOrNull() == "false") it.drop(1) else it }
                 if (lines.isEmpty()) {
-                    Snackbar.make(binding.list, R.string.action_import_err, Snackbar.LENGTH_LONG).show()
+                    snackbar(R.string.action_import_err).show()
                 } else {
                     selected.clear()
                     selected.addAll(lines)
                     updateSubtitle()
-                    Snackbar.make(binding.list, R.string.action_import_msg, Snackbar.LENGTH_LONG).show()
+                    snackbar(R.string.action_import_msg).show()
                     loadApps()
                 }
                 return true

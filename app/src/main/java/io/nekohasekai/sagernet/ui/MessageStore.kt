@@ -21,9 +21,9 @@ object MessageStore {
     fun showMessage(message: String) {
         val activity = currentActivity?.get() ?: return
         try {
-            val rootView = activity.window.decorView.findViewById<View>(android.R.id.content)
             snackbar?.dismiss()
-            snackbar = Snackbar.make(rootView, message, Snackbar.LENGTH_LONG)
+            snackbar = (activity as? ThemedActivity)?.snackbar(message)
+                ?: Snackbar.make(activity.window.decorView.findViewById<View>(android.R.id.content), message, Snackbar.LENGTH_LONG)
             snackbar?.show()
         } catch (e: Exception) {
             Logs.w("Failed to show snackbar", e)

@@ -2,6 +2,8 @@ package app.qthrone.mobile.ui
 
 import android.annotation.SuppressLint
 import android.os.Bundle
+import android.content.Intent
+import android.content.ActivityNotFoundException
 import android.webkit.*
 import android.widget.LinearLayout
 import android.widget.FrameLayout
@@ -20,6 +22,32 @@ import kotlinx.coroutines.*
 
 class VkRelayActivity : ThemedActivity() {
     private var web: WebView? = null
+
+    /** Open only official VK deep links from a trusted VK page; never forward arbitrary intents. */
+    private fun openVkApp(uri: android.net.Uri): Boolean {
+        val source = runCatching { android.net.Uri.parse(web?.url.orEmpty()) }.getOrNull()
+        val sourceHost = source?.host.orEmpty().lowercase()
+        if (!(sourceHost == "vk.ru" || sourceHost.endsWith(".vk.ru") || sourceHost == "vk.com" || sourceHost.endsWith(".vk.com"))) return false
+        val target = try {
+            if (uri.scheme.equals("intent", true)) {
+                val parsed = Intent.parseUri(uri.toString(), Intent.URI_INTENT_SCHEME)
+                val data = parsed.data ?: return false
+                val dataScheme = data.scheme.orEmpty()
+                val dataHost = data.host.orEmpty()
+                if (!dataScheme.equals("vk", true) && !(dataScheme.equals("https", true) &&
+                            (dataHost.equals("vk.ru", true) || dataHost.endsWith(".vk.ru", true) ||
+                             dataHost.equals("vk.com", true) || dataHost.endsWith(".vk.com", true)))) return false
+                Intent(Intent.ACTION_VIEW, data).setPackage("com.vkontakte.android")
+            } else if (uri.scheme.equals("vk", true)) {
+                Intent(Intent.ACTION_VIEW, uri).setPackage("com.vkontakte.android")
+            } else return false
+        } catch (_: Exception) { return false }
+        return try {
+            if (target.resolveActivity(packageManager) == null) return false
+            startActivity(target)
+            true
+        } catch (_: ActivityNotFoundException) { false }
+    }
     @SuppressLint("SetJavaScriptEnabled") override fun onCreate(state: Bundle?) {
         super.onCreate(state)
         val root = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setBackgroundColor(MobilePalette.background) }
@@ -98,6 +126,7 @@ class VkRelayActivity : ThemedActivity() {
                                 val target=request.url.toString()
                                 if(runCatching { app.qthrone.mobile.bg.carrier.VkRelayOAuth.trustedHttps(java.net.URI(target)) }.getOrDefault(false))
                                     view.loadUrl(target,VkRelayLogin.headers)
+                                else openVkApp(request.url)
                                 child.destroy();return true
                             }
                         }
@@ -155,7 +184,10 @@ class VkRelayActivity : ThemedActivity() {
                     }
                     override fun shouldOverrideUrlLoading(view: WebView,request: WebResourceRequest): Boolean {
                         val uri = request.url
-                        if(uri.scheme != "https") return true
+                        if(uri.scheme != "https") {
+                            openVkApp(uri)
+                            return true
+                        }
                         if(captureToken(uri.toString())) return true
                         if(uri.host in listOf("oauth.vk.ru","oauth.vk.com") && uri.path == "/blank.html") {
                             return true

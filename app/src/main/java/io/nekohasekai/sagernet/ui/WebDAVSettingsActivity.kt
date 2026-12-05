@@ -120,7 +120,7 @@ class WebDAVSettingsActivity : ThemedActivity() {
                 if (isClickAllowed()) {
                     testWebDAV()
                 } else {
-                    Snackbar.make(requireView(), R.string.try_again_later, Snackbar.LENGTH_SHORT).show()
+                    (activity as? ThemedActivity)?.snackbar(getString(R.string.try_again_later))?.setDuration(Snackbar.LENGTH_SHORT)?.show()
                 }
                 true
             }
@@ -200,20 +200,14 @@ class WebDAVSettingsActivity : ThemedActivity() {
 
                     onMainDispatcher {
                         if (!isFragmentAlive) return@onMainDispatcher
-                        Snackbar.make(
-                            requireView(),
-                            getString(R.string.webdav_test_success),
-                            Snackbar.LENGTH_SHORT
-                        ).show()
+                        (activity as? ThemedActivity)?.snackbar(getString(R.string.webdav_test_success))
+                            ?.setDuration(Snackbar.LENGTH_SHORT)?.show()
                     }
                 } catch (e: Exception) {
                     onMainDispatcher {
                         if (!isFragmentAlive) return@onMainDispatcher
-                        Snackbar.make(
-                            requireView(),
-                            getString(R.string.webdav_test_failed, e.message),
-                            Snackbar.LENGTH_SHORT
-                        ).show()
+                        (activity as? ThemedActivity)?.snackbar(getString(R.string.webdav_test_failed, e.message))
+                            ?.setDuration(Snackbar.LENGTH_SHORT)?.show()
                     }
                 }
             }
