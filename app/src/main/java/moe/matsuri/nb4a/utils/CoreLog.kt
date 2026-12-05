@@ -23,6 +23,9 @@ object CoreLog {
     private const val MIN_SIZE_KB = 50
     private const val MAX_SIZE_KB = 16384
     private const val HISTORY_SIZE_BYTES = 16 * 1024 * 1024
+    // Startup runs in the foreground service process. Never make it scan multi-megabyte
+    // logs through the secret redactor before Android considers that process started.
+    private const val MAX_ARCHIVED_SESSION_BYTES = 128 * 1024L
 
     private val lock = Any()
     // Core logs include DNS lookups and connection destinations; keep credentials and browsing
@@ -107,8 +110,8 @@ object CoreLog {
                 try {
                     if (channel.size() > 0) {
                         // Migrate logs written by older app versions, which persisted raw configs.
-                        val oldHistory = if (previousFile.isFile) sanitize(previousFile.readBytes()) else ByteArray(0)
-                        val session = sanitize(file.readBytes())
+                        val oldHistory = if (previousFile.isFile) readSanitizedTail(previousFile) else ByteArray(0)
+                        val session = readSanitizedTail(file)
                         val marker = "\n[Info] ----- Previous service session -----\n".toByteArray()
                         val combined = ByteArray(oldHistory.size + marker.size + session.size)
                         oldHistory.copyInto(combined)
@@ -118,7 +121,7 @@ object CoreLog {
                         channel.truncate(0)
                     } else if (previousFile.isFile) {
                         // A previous log may outlive a process restart even when this session has no entries.
-                        previousFile.writeBytes(sanitize(previousFile.readBytes()))
+                        previousFile.writeBytes(readSanitizedTail(previousFile))
                     }
                 } finally {
                     fileLock.release()
@@ -134,6 +137,20 @@ object CoreLog {
         while (start < bytes.size && bytes[start] != '\n'.code.toByte()) start++
         if (start < bytes.size) start++
         return bytes.copyOfRange(start, bytes.size)
+    }
+
+    /** Read only recent complete lines; old history is expendable, service startup is not. */
+    private fun readSanitizedTail(target: File): ByteArray {
+        val length = target.length()
+        if (length <= 0L) return ByteArray(0)
+        val count = minOf(length, MAX_ARCHIVED_SESSION_BYTES).toInt()
+        val tail = ByteArray(count)
+        RandomAccessFile(target, "r").use { input ->
+            input.seek(length - count)
+            input.readFully(tail)
+        }
+        val start = if (length > count) tail.indexOf('\n'.code.toByte()) + 1 else 0
+        return sanitize(if (start in 1 until tail.size) tail.copyOfRange(start, tail.size) else tail)
     }
 
     /** Clears both the current and the previous session. */
