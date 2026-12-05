@@ -1,6 +1,7 @@
 package app.qthrone.mobile.update
 
 import app.qthrone.mobile.database.DataStore
+import kotlinx.coroutines.flow.Flow
 
 /** Durable update state shared by the UI and the background :bg worker. */
 object UpdateAvailability {
@@ -19,4 +20,7 @@ object UpdateAvailability {
     }
 
     fun isAvailable(): Boolean = DataStore.updateAvailableVersionName.isNotBlank()
+
+    /** Room invalidation is shared across the main and :bg processes. */
+    fun observe(): Flow<String?> = DataStore.configurationStore.observeAvailableUpdateVersion()
 }

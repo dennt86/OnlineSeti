@@ -6,7 +6,7 @@
     <Preference app:key="qmobileRouting" app:widgetLayout="@layout/qmobile_preference_arrow" app:fragment="app.qthrone.mobile.ui.settings.RoutingSettingsFragment" app:title="@string/qmobile_routes" />
     <Preference app:key="qmobileSubscription" app:widgetLayout="@layout/qmobile_preference_arrow" app:fragment="app.qthrone.mobile.ui.settings.SubscriptionSettingsFragment" app:title="@string/qmobile_subscriptions" />
     <Preference app:key="qmobileVkAccount" app:title="Аккаунт VK" app:summary="Нужен для авторизации WDTT+ и qWDTT" app:icon="@drawable/ic_mobile_vk" />
-    <Preference app:key="qmobileVkRelay" app:fragment="app.qthrone.mobile.ui.VkRelayActivity$Screen" app:widgetLayout="@layout/qmobile_preference_arrow" app:title="Управление qWDTT и серверами" />
+    <Preference app:key="qmobileVkRelay" app:fragment="app.qthrone.mobile.ui.VkRelayActivity$Screen" app:widgetLayout="@layout/qmobile_preference_arrow" app:title="Управление qWDTT и серверами" app:summary="Вход VK, автохеши и серверы" />
     <Preference app:key="qmobileAppearance" app:fragment="app.qthrone.mobile.ui.settings.AppearanceSettingsFragment" app:title="@string/settings_appearance" app:widgetLayout="@layout/qmobile_preference_arrow" />
     <Preference app:key="settingsBackup" app:widgetLayout="@layout/qmobile_preference_arrow" app:title="@string/qmobile_backup" />
     <Preference app:fragment="app.qthrone.mobile.ui.settings.UpdateSettingsFragment" app:widgetLayout="@layout/qmobile_preference_arrow" app:title="@string/qmobile_updates" />

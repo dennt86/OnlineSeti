@@ -121,7 +121,8 @@ class MainActivity : ThemedActivity(),
         }
         lifecycleScope.launch {
             repeatOnLifecycle(Lifecycle.State.STARTED) {
-                UpdateManager.state.collect { refreshUpdateBadge(it) }
+                launch { UpdateManager.state.collect { refreshUpdateBadge(it) } }
+                launch { UpdateAvailability.observe().collect { refreshUpdateBadge(UpdateManager.state.value) } }
             }
         }
         // The client edition keeps the everyday destinations and tucks technical routing

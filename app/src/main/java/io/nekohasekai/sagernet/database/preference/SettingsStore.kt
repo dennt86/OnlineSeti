@@ -5,6 +5,7 @@ import app.qthrone.mobile.database.SagerDatabase
 import app.qthrone.mobile.ktx.PreferenceProxy
 import app.qthrone.mobile.outbound.json.JsonArray
 import app.qthrone.mobile.outbound.json.JsonInput
+import kotlinx.coroutines.flow.Flow
 
 /**
  * The configuration store: a [PreferenceDataStore] over the `settings` table of [SagerDatabase] in the desktop's
@@ -61,6 +62,7 @@ class SettingsStore(
     fun getInt(key: String): Int? = dao[key]?.let(::decodeInt)
     fun getLong(key: String): Long? = dao[key]?.let(::decodeLong)
     fun getString(key: String): String? = dao[key]
+    fun observeAvailableUpdateVersion(): Flow<String?> = dao.observeAvailableUpdateVersion()
     fun getStringList(key: String): List<String>? = dao[key]?.let(::decodeList)
     fun getStringSet(key: String): MutableSet<String>? = getStringList(key)?.toMutableSet()
 

@@ -5,6 +5,7 @@ import android.content.Intent
 import android.view.View
 import androidx.preference.Preference
 import androidx.preference.PreferenceFragmentCompat
+import app.qthrone.mobile.BuildConfig
 import app.qthrone.mobile.R
 import app.qthrone.mobile.database.DataStore
 import app.qthrone.mobile.bg.carrier.VkRelayAccount
@@ -51,12 +52,21 @@ open class SettingsPreferenceFragment(private val advanced: Boolean = false) : P
 
         findPreference<Preference>("qmobileVkAccount")?.let { preference ->
             vkAccountPreference = preference
+            // Pro exposes VK login together with qWDTT and server management on one screen.
+            // Keep the standalone shortcut in Client, where it is the requested quick login entry.
+            if (BuildConfig.BUILD_TYPE != "client") preference.isVisible = false
             preference.setOnPreferenceClickListener {
                 val info = vkAccountInfo
                 val intent = Intent(requireContext(), VkRelayActivity::class.java)
                 if (info == null || !info.linked || info.needsRelink) intent.putExtra("login", true)
                 startActivity(intent)
                 true
+            }
+        }
+        findPreference<Preference>("qmobileVkRelay")?.let { preference ->
+            if (BuildConfig.BUILD_TYPE != "client") {
+                preference.title = "Аккаунт VK, qWDTT и серверы"
+                preference.summary = "Вход VK, автохеши и управление серверами"
             }
         }
 

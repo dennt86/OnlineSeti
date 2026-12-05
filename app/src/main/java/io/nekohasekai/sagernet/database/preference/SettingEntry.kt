@@ -5,6 +5,7 @@ import androidx.room.Insert
 import androidx.room.OnConflictStrategy
 import androidx.room.PrimaryKey
 import androidx.room.Query
+import kotlinx.coroutines.flow.Flow
 
 /**
  * One row of the desktop's `settings(key TEXT PRIMARY KEY, value TEXT NOT NULL)` table (SettingsRepo.cpp), the value
@@ -25,6 +26,9 @@ class SettingEntry(
 
         @Query("SELECT `value` FROM `settings` WHERE `key` = :key")
         operator fun get(key: String): String?
+
+        @Query("SELECT `value` FROM `settings` WHERE `key` = 'updateAvailableVersionName'")
+        fun observeAvailableUpdateVersion(): Flow<String?>
 
         @Insert(onConflict = OnConflictStrategy.REPLACE)
         fun put(entry: SettingEntry)
