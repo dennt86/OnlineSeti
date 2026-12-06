@@ -50,6 +50,9 @@ class LogcatFragment : ToolbarFragment(R.layout.layout_logcat),
         val context = requireContext().applicationContext
         val redact = DataStore.logExportRedact
         val destinations = hideDestinations
+        val progress = MaterialAlertDialogBuilder(requireContext())
+            .setMessage("Сохраняем журнал… Дождитесь завершения.")
+            .setCancelable(false).show()
         runOnDefaultDispatcher {
             val error = try {
                 val file = LogExport.build(context, redact, destinations)
@@ -76,6 +79,7 @@ class LogcatFragment : ToolbarFragment(R.layout.layout_logcat),
                 e.readableMessage
             }
             onMainDispatcher {
+                progress.dismiss()
                 if (error == null) safeSnackbar(context.getString(R.string.log_saved))
                 else if (isAdded) MaterialAlertDialogBuilder(requireContext())
                     .setMessage(context.getString(R.string.log_export_failed, error))
