@@ -48,6 +48,8 @@ class MobileDashboardFragment : ToolbarFragment() {
     private var powerAura: View? = null
     private var powerPulse: ObjectAnimator? = null
     private var renderedPowerState: BaseService.State? = null
+    private var relayTransportActive = false
+    private var relayProfileId = Long.MIN_VALUE
     private var vkAccountTitle: TextView? = null
     private var vkAccountSummary: TextView? = null
     private var vkAccountAction: TextView? = null
@@ -309,6 +311,13 @@ class MobileDashboardFragment : ToolbarFragment() {
         }
         footer.addView(switchText, LinearLayout.LayoutParams(0, -2, 1f))
         footer.addView(TextView(context).apply {
+            text = "Диагностика"; textSize = 10f; setTextColor(MobilePalette.accent(context))
+            setTypeface(typeface, Typeface.BOLD); setPadding(dp(8), dp(6), dp(2), dp(6))
+            isClickable = true; isFocusable = true
+            setOnClickListener { showConnectionDiagnostics() }
+            contentDescription = "Открыть диагностику VPN"
+        })
+        footer.addView(TextView(context).apply {
             text = "›"; textSize = 21f; gravity = Gravity.CENTER
             setTextColor(MobilePalette.muted); minWidth = dp(24)
         })
@@ -432,6 +441,7 @@ class MobileDashboardFragment : ToolbarFragment() {
             powerFrame?.let { it.background = powerRing(state); MobileFeedback.apply(it, circle = true) }
             if (connected) startPowerPulse() else stopPowerPulse()
         }
+        updateRelayAnimationProfile(connected)
         powerFrame?.contentDescription = when (state) {
             BaseService.State.Connected -> "Отключить VPN"
             BaseService.State.Connecting -> "Подключение VPN"
@@ -456,6 +466,56 @@ class MobileDashboardFragment : ToolbarFragment() {
         } else "↑ —   ↓ —"
     }
 
+    /** Extra transport and selector context for debug builds, inspired by community connection-detail screens. */
+    private fun showConnectionDiagnostics() {
+        val context = context ?: return
+        val selector = AutoSelectorClient.status.value
+        val profileId = selector.selectedId.takeIf { selector.active && it > 0 } ?: DataStore.selectedProxy
+        viewLifecycleOwner.lifecycleScope.launch {
+        val profileType = withContext(Dispatchers.IO) {
+            runCatching { SagerDatabase.proxyDao.getById(profileId)?.displayType().orEmpty() }.getOrDefault("")
+        }
+        val state = DataStore.serviceState
+        val traffic = latestTraffic
+        val active = state.connected
+        val status = when (state) {
+            BaseService.State.Connected -> "Подключено"
+            BaseService.State.Connecting -> if (DataStore.waitingForPhysicalNetwork) "Ожидает подтверждённую сеть" else "Подключается"
+            BaseService.State.Stopping -> "Отключается"
+            else -> "Отключено"
+        }
+        val selected = selector.selectedName.takeIf { selector.active && it.isNotBlank() }
+            ?: selectedServer?.text?.toString()?.takeIf { active && it.isNotBlank() }
+            ?: "—"
+        val selectorInfo = if (selector.active) {
+            "Автовыбор: ${selector.membersAlive} из ${selector.membersTotal} узлов доступны" +
+                (if (selector.suspended) "\nПроверки приостановлены до восстановления сети" else "")
+        } else "Автовыбор: не активен"
+        val error = DataStore.serviceError.trim().takeIf { it.isNotEmpty() }
+        val uptime = if (active && DataStore.mobileConnectedAt > 0) {
+            formatElapsed((SystemClock.elapsedRealtime() - DataStore.mobileConnectedAt).coerceAtLeast(0) / 1000)
+        } else "—"
+        val report = buildString {
+            appendLine("Состояние: $status")
+            if (profileType.isNotBlank()) appendLine("Транспорт: $profileType")
+            appendLine("Активный узел: $selected")
+            appendLine(selectorInfo)
+            appendLine("Работает: $uptime")
+            appendLine("Скорость: ↑ ${formatRate(if (active) traffic.txRate else 0)}  ↓ ${formatRate(if (active) traffic.rxRate else 0)}")
+            append("За сессию: ↑ ${Formatter.formatFileSize(context, if (active) traffic.txTotal else 0)}  ↓ ${Formatter.formatFileSize(context, if (active) traffic.rxTotal else 0)}")
+            if (selector.lastSwitchMs > 0) appendLine("\nПоследнее переключение: ${AutoSelectorTexts.ago(context, selector.lastSwitchMs)}")
+            if (selector.lastSwitchReason.isNotBlank()) append("Причина переключения: ${selector.lastSwitchReason}")
+            if (error != null) append("\n\nОшибка сервиса: $error")
+        }
+        if (!isAdded) return@launch
+        MobileAlertDialogBuilder(context)
+            .setTitle("Диагностика подключения")
+            .setMessage(report)
+            .setPositiveButton(android.R.string.ok, null)
+            .show()
+        }
+    }
+
     private fun formatRate(bytesPerSecond: Long): String =
         "${Formatter.formatFileSize(requireContext(), bytesPerSecond)}/с"
 
@@ -474,14 +534,23 @@ class MobileDashboardFragment : ToolbarFragment() {
         val aura = powerAura ?: return
         aura.visibility = View.VISIBLE
         powerPulse?.cancel()
-        aura.alpha = .22f; aura.scaleX = .92f; aura.scaleY = .92f
+        val relay = relayTransportActive
+        aura.background = GradientDrawable().apply {
+            shape = GradientDrawable.OVAL
+            setColor(if (relay) Color.rgb(9, 112, 124) else if (MobilePalette.light) Color.rgb(216, 248, 231) else Color.rgb(20, 91, 67))
+            setStroke(dp(1), if (relay) Color.rgb(63, 224, 232) else green)
+        }
+        aura.alpha = if (relay) .16f else .22f
+        aura.scaleX = if (relay) .84f else .92f; aura.scaleY = if (relay) .84f else .92f
+        if (relay) powerIcon?.imageTintList = android.content.res.ColorStateList.valueOf(Color.rgb(81, 231, 236))
         powerPulse = ObjectAnimator.ofPropertyValuesHolder(
             aura,
-            android.animation.PropertyValuesHolder.ofFloat(View.ALPHA, .22f, .78f),
-            android.animation.PropertyValuesHolder.ofFloat(View.SCALE_X, .92f, 1.08f),
-            android.animation.PropertyValuesHolder.ofFloat(View.SCALE_Y, .92f, 1.08f),
+            android.animation.PropertyValuesHolder.ofFloat(View.ALPHA, if (relay) .16f else .22f, if (relay) .92f else .78f),
+            android.animation.PropertyValuesHolder.ofFloat(View.SCALE_X, if (relay) .84f else .92f, if (relay) 1.18f else 1.08f),
+            android.animation.PropertyValuesHolder.ofFloat(View.SCALE_Y, if (relay) .84f else .92f, if (relay) 1.18f else 1.08f),
         ).apply {
-            duration = 1900
+            // Relay tunnels use a distinct, faster cyan pulse; ordinary VPN keeps the calm green breathing ring.
+            duration = if (relay) 760 else 1900
             repeatCount = ObjectAnimator.INFINITE
             repeatMode = ObjectAnimator.REVERSE
             start()
@@ -491,6 +560,34 @@ class MobileDashboardFragment : ToolbarFragment() {
     private fun stopPowerPulse() {
         powerPulse?.cancel(); powerPulse = null
         powerAura?.apply { alpha = 0f; scaleX = 1f; scaleY = 1f; visibility = View.GONE }
+        powerIcon?.imageTintList = android.content.res.ColorStateList.valueOf(MobilePalette.accent(requireContext()))
+    }
+
+    private fun updateRelayAnimationProfile(connected: Boolean) {
+        if (!connected) {
+            relayProfileId = Long.MIN_VALUE
+            if (relayTransportActive) {
+                relayTransportActive = false
+                if (DataStore.serviceState.connected) startPowerPulse()
+            }
+            return
+        }
+        val status = AutoSelectorClient.status.value
+        val profileId = status.selectedId.takeIf { status.active && it > 0 } ?: DataStore.selectedProxy
+        if (profileId <= 0 || relayProfileId == profileId) return
+        relayProfileId = profileId
+        viewLifecycleOwner.lifecycleScope.launch {
+            val isRelay = withContext(Dispatchers.IO) {
+                runCatching {
+                    SagerDatabase.proxyDao.getById(profileId)?.displayType()?.contains("wdtt", ignoreCase = true) == true
+                }.getOrDefault(false)
+            }
+            if (!isAdded || relayProfileId != profileId) return@launch
+            if (relayTransportActive != isRelay) {
+                relayTransportActive = isRelay
+                if (DataStore.serviceState.connected) startPowerPulse()
+            }
+        }
     }
 
     private fun refreshVkAccountCard() {

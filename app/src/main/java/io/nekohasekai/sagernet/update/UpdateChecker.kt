@@ -86,7 +86,8 @@ object UpdateChecker {
     private fun find(context: Context): Result {
         val client = httpClient()
         val allowBeta = DataStore.allowBetaUpdate
-        val installed = Semver.parse(BuildConfig.VERSION_NAME)
+        // Debug builds display a trailing D (for example 0.2.3D); strip it before SemVer comparison.
+        val installed = Semver.parse(BuildConfig.VERSION_NAME.removeSuffix("D"))
         val candidates = fetchReleases(context, client)
             .filter { release -> allowBeta || !release.prerelease }
             .mapNotNull { release -> Semver.parse(release.tag)?.let { release to it } }

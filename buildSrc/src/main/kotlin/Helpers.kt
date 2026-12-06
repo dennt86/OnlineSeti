@@ -102,6 +102,7 @@ fun Project.setupCommon() {
                 }
                 getByName("debug") {
                     applicationIdSuffix = "debug"
+                    versionNameSuffix = "D"
                     debuggable(true)
                     jniDebuggable(true)
                 }
