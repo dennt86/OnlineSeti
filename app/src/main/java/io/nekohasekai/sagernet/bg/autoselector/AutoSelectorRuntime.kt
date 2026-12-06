@@ -1,5 +1,6 @@
 package app.qthrone.mobile.bg.autoselector
 
+import app.qthrone.mobile.database.SagerDatabase
 import androidx.annotation.StringRes
 import app.qthrone.mobile.R
 import app.qthrone.mobile.SagerNet
@@ -62,6 +63,7 @@ object AutoSelectorRuntime {
         /** WDTT Plus is pinned only when this build was made for a cellular default network. */
         val preferredWdttTag: String?,
     ) {
+        val cellular = WdttPlusNetworkPolicy.isCellularDefault()
         var monitor: Job? = null
 
         /** Polls at once: an action was applied or the screen came on. */
@@ -245,7 +247,20 @@ object AutoSelectorRuntime {
             }
             AutoSelectorProfiles.clearNetworkDependentResults(memberProfileIds)
             Logs.i("[Auto selector] Rechecking ${memberProfileIds.size} profiles on the new uplink before rebuilding.")
-            measure(service, target, memberProfileIds)
+            val cellular = WdttPlusNetworkPolicy.isCellularDefault()
+            val missing = withContext(Dispatchers.IO) {
+                val history = app.getSharedPreferences("recent_routes_$cellular", 0)
+                val now = System.currentTimeMillis() / 1000
+                memberProfileIds.filter { id ->
+                    val at = history.getLong("time$id", 0L)
+                    val ms = history.getInt("ms$id", 0)
+                    if (now - at in 0L..600L && ms > 0) {
+                        SagerDatabase.proxyDao.updateLatency(id, ms, at, null)
+                        false
+                    } else true
+                }
+            }
+            measure(service, target, missing)
             if (claim() && current() === activeRun && service.data.state == BaseService.State.Connected &&
                 DataStore.selectedProxy == target
             ) {
@@ -499,6 +514,18 @@ object AutoSelectorRuntime {
             }
             run.lastObservedSelectedTag = sample.selectedTag
             run.lastObservedSwitchMs = sample.lastSwitchMs
+            if (!sample.suspended && run.cellular == WdttPlusNetworkPolicy.isCellularDefault()) {
+                val history = app.getSharedPreferences("recent_routes_${run.cellular}", 0).edit()
+                for (member in sample.members) {
+                    val id = run.build.members[member.tag] ?: continue
+                    if (member.isDead) history.remove("time$id").remove("ms$id")
+                    else if (member.isUsable && member.averageMs > 0 && member.probes > 0 &&
+                        run.sample?.members?.firstOrNull { it.tag == member.tag }?.probes != member.probes) {
+                        history.putLong("time$id", System.currentTimeMillis() / 1000).putInt("ms$id", member.averageMs)
+                    }
+                }
+                history.apply()
+            }
             run.sample = sample
             for (member in sample.members) {
                 val signature = listOf(

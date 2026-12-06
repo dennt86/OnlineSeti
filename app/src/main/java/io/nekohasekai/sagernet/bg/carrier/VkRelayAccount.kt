@@ -51,7 +51,15 @@ object VkRelayAccount {
         check(read().optJSONObject("cookies")?.toString()==session.optJSONObject("cookies")?.toString()) { "Привязка VK была изменена" }
         write(session)
     }
-    fun linked() = read().optJSONObject("cookies")?.toString()?.contains("remixsid=") == true
+    private fun sessionIds(cookies: JSONObject?): Map<String,String> {
+        if (cookies == null) return emptyMap()
+        return cookies.keys().asSequence().mapNotNull { host ->
+            cookies.optString(host).split(';').map { it.trim() }
+                .filter { it.startsWith("remixsid=") }.map { it.substringAfter('=') }
+                .filter { it.isNotBlank() }.distinct().singleOrNull()?.let { host to it }
+        }.toMap()
+    }
+    fun linked() = sessionIds(read().optJSONObject("cookies")).isNotEmpty()
     fun needsRelink() = read().optString("authClient") != "qwdtt-account-turn"
     fun sessionCookies(): Map<String,String> {
         val cookies=read().optJSONObject("cookies") ?: return emptyMap()
@@ -64,7 +72,9 @@ object VkRelayAccount {
         require(cookies.values.any { value -> value.split(';').any { it.trim().startsWith("remixsid=") && it.substringAfter('=').isNotBlank() } })
         val previous=read()
         val oldCookies=previous.optJSONObject("cookies")
-        val sameSession=oldCookies!=null && cookies.any { (host,value) -> value==oldCookies.optString(host) && value.contains("remixsid=") }
+        val ids = sessionIds(JSONObject(cookies))
+        require(ids.isNotEmpty())
+        val sameSession = previous.optString("authClient") == "qwdtt-account-turn" && ids == sessionIds(oldCookies)
         val session=if(sameSession) previous else JSONObject()
         session.put("cookies",JSONObject(cookies)).put("userAgent",userAgent).put("authClient","qwdtt-account-turn")
         write(session)

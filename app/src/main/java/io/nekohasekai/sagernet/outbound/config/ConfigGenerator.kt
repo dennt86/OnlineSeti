@@ -733,12 +733,6 @@ class ConfigGenerator @JvmOverloads constructor(
         )
         if (warm.isNotEmpty()) group["warm"] = warm
         if (pinnedTag.isNotEmpty()) group["pinned"] = pinnedTag
-        // A manual pin means "stay here unless it is really down", not "fail over on
-        // one transient probe miss". Keep probing the other members, but require five
-        // consecutive failures before a healthy reserve may carry traffic.
-        if (pinnedTag.isNotEmpty()) {
-            group["pinned_failover_failures"] = 5
-        }
         if (selector.maxRTTms > 0) group["max_rtt"] = "${selector.maxRTTms}ms"
         // Never the latency test URL: that one is fetched through the proxy and is routinely blocked directly.
         val connectivityUrl = selector.connectivityURL.ifEmpty { settings.directTestUrl }

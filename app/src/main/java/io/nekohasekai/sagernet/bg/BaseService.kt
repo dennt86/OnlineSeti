@@ -1,5 +1,6 @@
 package app.qthrone.mobile.bg
 
+import app.qthrone.mobile.appwidget.WidgetActionReceiver
 import android.app.Service
 import android.content.Context
 import android.content.Intent
@@ -755,6 +756,7 @@ class BaseService {
         fun onNoProfile() {}
 
         fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+            WidgetActionReceiver.cancel(this as android.content.Context)
             DataStore.baseService = this
 
             if (data.state != State.Stopped) return Service.START_NOT_STICKY
@@ -908,6 +910,23 @@ class BaseService {
                     )
                 } catch (exc: Throwable) {
                     if (supersededStart()) return@launch
+                    if (profile.type == "wdttplus" && data.state == State.Connecting) {
+                        val backup = withContext(Dispatchers.IO) {
+                            ProfileManager.members(profile.groupId).firstOrNull {
+                                it.type == AutoSelectorProfiles.TYPE && !it.outbound.invalid
+                            }
+                        }
+                        if (supersededStart() || data.state != State.Connecting) return@launch
+                        if (backup != null) {
+                            DataStore.clearWdttNetworkFallback()
+                            DataStore.selectedProxy = backup.id
+                            Logs.w("WDTT startup failed, switching to AutoSelector")
+                            android.widget.Toast.makeText(this@Interface as android.content.Context,
+                                "WDTT не запустился. Включаем автовыбор.", android.widget.Toast.LENGTH_LONG).show()
+                            stopRunner(true, reason = "wdtt_start_fallback")
+                            return@launch
+                        }
+                    }
                     // gomobile surfaces Go errors as go.Universe$proxyerror: message only, no stack worth logging
                     if (exc.javaClass.name.endsWith("proxyerror")) {
                         Logs.w(exc.readableMessage)

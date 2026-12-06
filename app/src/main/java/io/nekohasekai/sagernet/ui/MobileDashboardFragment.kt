@@ -155,6 +155,14 @@ class MobileDashboardFragment : ToolbarFragment() {
             }
             contentDescription = "Переключить VPN"
         }
+        powerControl.setOnLongClickListener {
+            if (!DataStore.serviceState.connected) return@setOnLongClickListener false
+            MobileAlertDialogBuilder(requireContext()).setTitle("Пауза VPN · трафик может идти напрямую")
+                .setItems(arrayOf("Около 5 минут", "Около 15 минут", "Около 30 минут")) { _, i ->
+                    app.qthrone.mobile.appwidget.WidgetActionReceiver.pause(requireContext(), listOf(5,15,30)[i])
+                }.show()
+            true
+        }
         powerFrame = powerControl
         powerAura = View(context).apply {
             background = GradientDrawable().apply {
@@ -511,6 +519,31 @@ class MobileDashboardFragment : ToolbarFragment() {
         MobileAlertDialogBuilder(context)
             .setTitle("Диагностика подключения")
             .setMessage(report)
+            .setNeutralButton(if (active) "Проверить связь" else "Подключить VPN") { _, _ ->
+                val host = activity as? MainActivity ?: return@setNeutralButton
+                if (!DataStore.serviceState.connected) {
+                    if (!active && DataStore.serviceState == BaseService.State.Stopped) host.toggleService()
+                    else android.widget.Toast.makeText(host, "Дождитесь подключения VPN", android.widget.Toast.LENGTH_LONG).show()
+                    return@setNeutralButton
+                }
+                android.widget.Toast.makeText(host, "Проверяем соединение…", android.widget.Toast.LENGTH_SHORT).show()
+                viewLifecycleOwner.lifecycleScope.launch {
+                    val result = withContext(Dispatchers.IO) { runCatching { host.urlTest() } }
+                    MobileAlertDialogBuilder(host).setTitle("Проверка соединения")
+                        .setMessage(result.fold({ if (it > 0) "Ответ получен за $it мс" else "Соединение установлено" },
+                            { error ->
+                                val reason = error.message.orEmpty().replace(Regex("""https?://\S+"""), "[адрес]").take(180)
+                                when {
+                                    !DataStore.serviceState.connected -> "VPN отключён. Сначала подключитесь."
+                                    reason.contains("not started") -> "Служба VPN ещё не готова. Повторите проверку."
+                                    reason.contains("timeout", true) || reason.contains("deadline") -> "Контрольный адрес не ответил вовремя."
+                                    reason.contains("lookup") -> "Ошибка DNS при проверке соединения."
+                                    else -> "Ошибка проверки: " + reason.ifBlank { error.javaClass.simpleName }
+                                }
+                            }))
+                        .setPositiveButton(android.R.string.ok, null).show()
+                }
+            }
             .setPositiveButton(android.R.string.ok, null)
             .show()
         }
@@ -624,6 +657,25 @@ class MobileDashboardFragment : ToolbarFragment() {
     }
 
     private fun updateSelector(value: AutoSelectorStatus) {
+        if (DataStore.serviceState.connected) {
+            val unavailable = value.active && value.membersTotal > 0 &&
+                value.membersProbed >= value.membersTotal && value.membersAlive == 0
+            val waiting = value.active && (value.suspended || value.membersQualified == 0)
+            val tint = when {
+                unavailable -> Color.rgb(255,91,95)
+                waiting -> Color.rgb(255,185,65)
+                relayTransportActive -> Color.rgb(81,231,236)
+                else -> green
+            }
+            powerIcon?.imageTintList = android.content.res.ColorStateList.valueOf(tint)
+            stateDot?.background = rounded(tint, 8)
+            powerCaption?.text = when {
+                value.suspended -> "Ожидание сети"
+                unavailable -> "Нет доступных узлов"
+                waiting -> "Проверяем узлы…"
+                else -> "VPN подключён · удерживайте для паузы"
+            }
+        }
         val connected = DataStore.serviceState.connected
         val auto = connected && value.active
         autoBadge?.text = if (auto) "АВТО · ВКЛЮЧЕНО" else if (connected) "РУЧНОЙ РЕЖИМ" else "ОЖИДАНИЕ"

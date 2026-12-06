@@ -59,8 +59,10 @@ internal object NativeSessionPolicy {
     fun startupFailure(line:String):String? = when {
         line.contains("VK account token is missing",ignoreCase=true) ->
             "Нет подтверждённого VK-входа для WDTT Plus. Откройте Настройки → VK-релей и подтвердите вход"
+        line.contains("[VK JS] Не удалось создать звонок аккаунта",ignoreCase=true) ->
+            "Не удалось открыть звонок VK для WDTT Plus. Повторите позже; если ошибка сохраняется, проверьте VK-вход"
         line.contains("ANON_BLOCKED",ignoreCase=true) ->
-            "VK отклонил анонимный вход для WDTT Plus. Откройте Настройки → VK-релей и подтвердите вход"
+            "VK отклонил запрос звонка для WDTT Plus (ANON_BLOCKED). Повторите позже; если ошибка сохраняется, проверьте VK-вход"
         line.contains("FATAL_AUTH:") -> "Сервер отклонил авторизацию: проверьте пароль, привязку устройства и срок доступа"
         line.contains("FATAL_PROTOCOL:") -> "Сервер отклонил несовместимый протокол подключения"
         else -> null

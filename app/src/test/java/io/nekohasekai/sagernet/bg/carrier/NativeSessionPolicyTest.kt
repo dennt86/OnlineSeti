@@ -74,9 +74,11 @@ class NativeSessionPolicyTest {
         assertTrue(message.contains("привязку"))
         assertNotNull(NativeSessionPolicy.startupFailure("FATAL_PROTOCOL: other version"))
         val anonymous=NativeSessionPolicy.startupFailure("Стартовые креды не получены: messages.getCallPreview: ANON_BLOCKED")
-        assertEquals("VK отклонил анонимный вход для WDTT Plus. Откройте Настройки → VK-релей и подтвердите вход",anonymous)
+        assertEquals("VK отклонил запрос звонка для WDTT Plus (ANON_BLOCKED). Повторите позже; если ошибка сохраняется, проверьте VK-вход",anonymous)
         val missingToken=NativeSessionPolicy.startupFailure("VK account token is missing; relink the VK account")
         assertEquals("Нет подтверждённого VK-входа для WDTT Plus. Откройте Настройки → VK-релей и подтвердите вход",missingToken)
+        assertEquals("Не удалось открыть звонок VK для WDTT Plus. Повторите позже; если ошибка сохраняется, проверьте VK-вход",
+            NativeSessionPolicy.startupFailure("[VK JS] Не удалось создать звонок аккаунта: decode VK Calls auth.anonymLogin response"))
         assertNull(NativeSessionPolicy.startupFailure("[READY] worker is up"))
     }
 }

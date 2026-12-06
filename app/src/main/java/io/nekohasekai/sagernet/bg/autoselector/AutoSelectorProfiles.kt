@@ -88,6 +88,17 @@ object AutoSelectorProfiles {
             Logs.i("[Auto selector] Measuring ${needed.size} not-yet-tested profiles...")
             onMeasuring(needed.size)
             TestEngine.queueUrlTests(needed)
+            val failed = withContext(Dispatchers.IO) {
+                ProfileManager.getProfiles(needed).filter { it.latency == -1 }.map { it.id }
+            }
+            if (failed.size == needed.size && failed.size > 1) {
+                kotlinx.coroutines.delay(700)
+                for (candidate in failed.take(3)) {
+                    Logs.i("[Auto selector] Retrying profile $candidate independently")
+                    TestEngine.queueUrlTests(listOf(candidate))
+                    if (withContext(Dispatchers.IO) { (ProfileManager.getProfile(candidate)?.latency ?: 0) > 0 }) break
+                }
+            }
         }
         return withContext(Dispatchers.IO) {
             // Re-read: the selector may have been saved while the tests ran, and the store must see the new results.
