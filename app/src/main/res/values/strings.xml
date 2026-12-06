@@ -1746,6 +1746,8 @@
     <string name="log_hide_destinations">Hide destinations</string>
     <string name="log_saved">Logs saved</string>
     <string name="log_export_failed">Log export failed: %s</string>
+    <string name="log_copy_recent">Copy recent log lines</string>
+    <string name="log_copied_recent">Recent log lines copied</string>
     <string name="log_crash_title">OnlineSeti VPN stopped unexpectedly</string>
 
     <!-- platform: Wi-Fi rules, notification, battery, widgets, package pickers -->

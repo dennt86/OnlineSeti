@@ -4,6 +4,7 @@ import android.annotation.SuppressLint
 import android.graphics.Color
 import android.os.Build
 import android.os.Bundle
+import android.provider.OpenableColumns
 import android.text.SpannableString
 import android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE
 import android.text.style.ForegroundColorSpan
@@ -20,12 +21,14 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import app.qthrone.mobile.ui.MobileAlertDialogBuilder as MaterialAlertDialogBuilder
 import app.qthrone.mobile.R
+import app.qthrone.mobile.SagerNet
 import app.qthrone.mobile.database.DataStore
 import app.qthrone.mobile.databinding.LayoutLogcatBinding
 import app.qthrone.mobile.ktx.*
 import app.qthrone.mobile.widget.applyListInsets
 import moe.matsuri.nb4a.utils.CoreLog
 import moe.matsuri.nb4a.utils.LogExport
+import moe.matsuri.nb4a.utils.LogRedactor
 import moe.matsuri.nb4a.utils.SendLog
 
 class LogcatFragment : ToolbarFragment(R.layout.layout_logcat),
@@ -40,6 +43,7 @@ class LogcatFragment : ToolbarFragment(R.layout.layout_logcat),
     val binding: LayoutLogcatBinding get() = requireNotNull(viewBinding)
     private var lastLog: String? = null
     private var sharing=false
+    private var copying=false
 
     private val saveLogs = registerForActivityResult(SaveDocument("text/plain")) { uri ->
         if (uri == null) return@registerForActivityResult
@@ -50,8 +54,18 @@ class LogcatFragment : ToolbarFragment(R.layout.layout_logcat),
             val error = try {
                 val file = LogExport.build(context, redact, destinations)
                 try {
+                    require(file.length() > 0) { "Журнал пуст: экспортировать нечего" }
                     context.contentResolver.openOutputStream(uri)!!.use { out ->
-                        file.inputStream().use { it.copyTo(out) }
+                        val copied = file.inputStream().use { it.copyTo(out) }
+                        require(copied == file.length()) { "Не удалось записать журнал полностью" }
+                        out.flush()
+                    }
+                    val storedSize = context.contentResolver.query(uri, arrayOf(OpenableColumns.SIZE), null, null, null)
+                        ?.use { cursor ->
+                            if (cursor.moveToFirst() && !cursor.isNull(0)) cursor.getLong(0) else null
+                        }
+                    require(storedSize == null || storedSize == file.length()) {
+                        "Сохранённый журнал имеет неверный размер"
                     }
                 } finally {
                     file.delete()
@@ -62,10 +76,10 @@ class LogcatFragment : ToolbarFragment(R.layout.layout_logcat),
                 e.readableMessage
             }
             onMainDispatcher {
-                safeSnackbar(
-                    if (error == null) context.getString(R.string.log_saved)
-                    else context.getString(R.string.log_export_failed, error)
-                )
+                if (error == null) safeSnackbar(context.getString(R.string.log_saved))
+                else if (isAdded) MaterialAlertDialogBuilder(requireContext())
+                    .setMessage(context.getString(R.string.log_export_failed, error))
+                    .setPositiveButton(android.R.string.ok, null).show()
             }
         }
     }
@@ -221,6 +235,40 @@ class LogcatFragment : ToolbarFragment(R.layout.layout_logcat),
             }
 
             R.id.action_save_logs -> startFilesForResult(saveLogs, LogExport.fileName())
+
+            R.id.action_copy_logs -> {
+                if (copying) return true
+                copying = true
+                item.isEnabled = false
+                val context = requireContext().applicationContext
+                val redact = DataStore.logExportRedact
+                val destinations = hideDestinations
+                viewLifecycleOwner.lifecycleScope.launch {
+                    try {
+                        // Keep the text below Android's binder limit. Full logs remain available through Share.
+                        val text = withContext(Dispatchers.IO) {
+                            val current = String(CoreLog.read(64 * 1024L))
+                            val previous = if (current.isBlank()) String(CoreLog.readPrevious()).takeLast(64 * 1024)
+                            else ""
+                            val source = current.ifBlank { previous }
+                            val redactor = if (redact) LogRedactor(destinations) else null
+                            source.lineSequence().joinToString("\n") { redactor?.redact(it) ?: it }
+                        }
+                        require(text.isNotBlank()) { "Журнал пока пуст" }
+                        require(SagerNet.trySetPrimaryClip(text)) {
+                            "Не удалось скопировать журнал"
+                        }
+                        safeSnackbar(getString(R.string.log_copied_recent))
+                    } catch (e: kotlinx.coroutines.CancellationException) {
+                        throw e
+                    } catch (e: Exception) {
+                        safeSnackbar(e.message ?: getString(R.string.log_export_failed, ""))
+                    } finally {
+                        copying = false
+                        item.isEnabled = true
+                    }
+                }
+            }
 
             R.id.action_hide_sensitive -> {
                 DataStore.logExportRedact = !DataStore.logExportRedact

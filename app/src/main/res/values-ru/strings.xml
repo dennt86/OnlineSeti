@@ -835,6 +835,8 @@
     <string name="log_buffer_size">Размер буфера журнала (КБ)</string>
     <string name="log_crash_title">Onlineseti VPN аварийно завершился</string>
     <string name="log_export_failed">Не удалось экспортировать журнал: %s</string>
+    <string name="log_copy_recent">Скопировать последние строки журнала</string>
+    <string name="log_copied_recent">Последние строки журнала скопированы</string>
     <string name="log_hide_destinations">Скрывать назначения</string>
     <string name="log_hide_sensitive">Скрывать конфиденциальные данные</string>
     <string name="log_save">Сохранить журнал…</string>
