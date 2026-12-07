@@ -27,9 +27,9 @@ def patch(core: Path):
 
     target = core / ".qthrone" / "sing-box-cellular"
     if target.exists():
+        target.chmod(target.stat().st_mode | stat.S_IWRITE | stat.S_IREAD)
         for old_file in target.rglob("*"):
-            if old_file.is_file():
-                old_file.chmod(stat.S_IWRITE | stat.S_IREAD)
+            old_file.chmod(old_file.stat().st_mode | stat.S_IWRITE | stat.S_IREAD)
         shutil.rmtree(target)
     shutil.copytree(info["Dir"], target, ignore=shutil.ignore_patterns(".git", "vendor"))
     # Go's module cache marks source files read-only. copytree preserves those
@@ -82,6 +82,28 @@ def patch(core: Path):
         '\t// Balancing and a pinned member are contradictory instructions; the explicit\n\t// one wins. Spreading traffic resumes by itself once the pin is released or\n\t// the member stops being healthy.\n\tbalancing := s.balance && s.pinnedTag == ""',
         '\t// Until five (or the configured number of) consecutive real probe failures,\n\t// keep traffic on the pin. Once the threshold is met, use only a qualified reserve.\n\tif s.pinnedFailoverFailures > 0 && s.pinnedTag != "" {\n\t\thealth := s.members[s.pinnedTag]\n\t\tif health != nil && health.consecutiveProbeFailures < s.pinnedFailoverFailures {\n\t\t\tif pinned := s.outbounds[s.pinnedTag]; pinned != nil && common.Contains(pinned.Network(), network) && !tried[pinned.Tag()] {\n\t\t\t\treturn pinned\n\t\t\t}\n\t\t\treturn nil\n\t\t}\n\t\tfor _, tag := range s.qualified {\n\t\t\tif tag == s.pinnedTag {\n\t\t\t\tcontinue\n\t\t\t}\n\t\t\tif detour := s.usableLocked(tag, network, tried, now, false); detour != nil {\n\t\t\t\treturn detour\n\t\t\t}\n\t\t}\n\t\treturn nil\n\t}\n\t// Balancing and a pinned member are contradictory instructions; the explicit\n\t// one wins. Spreading traffic resumes by itself once the pin is released or\n\t// the member stops being healthy.\n\tbalancing := s.balance && s.pinnedTag == ""')
 
+    # The Android generator intentionally supports older cores and does not emit
+    # the extension option. Enforce the reserve threshold inside this core too.
+    replace_once(selector,
+        '\ts.pinnedFailoverFailures = options.PinnedFailoverFailures\n',
+        '\ts.pinnedFailoverFailures = options.PinnedFailoverFailures\n\tif s.pinnedFailoverFailures <= 0 { s.pinnedFailoverFailures = 5 }\n')
+    replace_once(selector,
+        '\tpinnedFailoverFailures int\n',
+        '\tpinnedFailoverFailures int\n\trecoveryUntil time.Time\n')
+    replace_once(selector,
+        '\tif wasSuspended {\n\t\t// Start a fresh streak',
+        '\tif wasSuspended {\n\t\ts.recoveryUntil = time.Now().Add(30 * time.Second)\n\t\t// Start a fresh streak')
+    replace_once(selector,
+        'func (s *AutoSelector) pick(network string, tried map[string]bool) adapter.Outbound {\n',
+        'func (s *AutoSelector) pick(network string, tried map[string]bool) adapter.Outbound {\n\tinterfaceDown := s.networkInterfaceDown()\n')
+    replace_once(selector,
+        '\t// Before the configured consecutive-probe threshold, keep traffic on the',
+        '\t// An uplink outage is not a protocol failure. Preserve every protocol during recovery.\n\tif interfaceDown || s.suspended || now.Before(s.recoveryUntil) {\n\t\tif current := s.selectedFor(network); current != nil && !tried[current.Tag()] { return current }\n\t\treturn nil\n\t}\n\t// Before the configured consecutive-probe threshold, keep traffic on the')
+
+    replace_once(selector,
+        'func (s *AutoSelector) updateNetworkSelectionLocked(network string, qualified []*rankedNode, byTag map[string]*rankedNode, now time.Time) {\n',
+        'func (s *AutoSelector) updateNetworkSelectionLocked(network string, qualified []*rankedNode, byTag map[string]*rankedNode, now time.Time) {\n\tif (s.suspended || now.Before(s.recoveryUntil)) && s.selectedFor(network) != nil { return }\n')
+    shutil.copyfile(Path(__file__).with_name("autoselector_recovery_test.go"), target / "protocol/group/onlineseti_recovery_test.go")
     subprocess.run(["go", "mod", "edit", f"-replace={MODULE}=./.qthrone/sing-box-cellular"], cwd=core, check=True)
 
 
