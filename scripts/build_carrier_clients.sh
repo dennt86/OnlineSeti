@@ -47,6 +47,8 @@ WDTTPLUS=f706ccd373685bbde20cae33b2b7f400e8335ecc
 fetch_source "$SOURCE/wdttplus" https://github.com/Ivan4537/WDTT-Plus.git "$WDTTPLUS"
 python3 "$ROOT/scripts/prepare_wdttplus_vk_auth.py" "$SOURCE/wdttplus/go_client"
 python3 "$ROOT/scripts/prepare_wdttplus_recovery.py" "$SOURCE/wdttplus/go_client"
+python3 "$ROOT/scripts/prepare_wdttplus_socks_capacity.py" "$SOURCE/wdttplus/go_client"
+cp "$ROOT/scripts/wdttplus_socks_capacity_test.go" "$SOURCE/wdttplus/go_client/onlineseti_socks_capacity_test.go"
 cp "$ROOT/scripts/wdttplus_recovery_test.go" "$SOURCE/wdttplus/go_client/onlineseti_recovery_test.go"
 (cd "$SOURCE/wdttplus/go_client"; GOOS=linux GOARCH=amd64 CGO_ENABLED=0 go test -run TestOnlineSeti -count=1 .)
 (cd "$SOURCE/wdttplus/go_client"; gofmt -w main.go creds.go vk_account.go autojs.go; go build -buildvcs=false -trimpath -buildmode=pie \
