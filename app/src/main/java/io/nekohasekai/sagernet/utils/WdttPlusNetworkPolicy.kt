@@ -52,15 +52,20 @@ object WdttPlusNetworkPolicy {
         pinnedState: String,
         selectedState: String,
         selectedQualified: Boolean = true,
-        wdttQualified: Boolean = true,
         allowInitialWdttPin: Boolean = true,
         stabilizeSelectedAfterFailover: Boolean = false,
     ): String? {
+        if (wdttTag.isEmpty() || selectedTag.isEmpty()) return null
+        // Qualification ranks candidates by latency as well as health. WDTT is
+        // preferred on cellular even when healthy probes are slower than reserves.
+        // Recovery must also work when the currently selected reserve is degraded.
+        if (pinnedTag.isNotEmpty() && pinnedTag != wdttTag && phase == "ready" && wdttState == "ok") {
+            return wdttTag
+        }
         // A degraded member can still be a useful automatic fallback, but pinning it
         // suppresses selection of other candidates. Require the core's qualification
         // check before making that transient choice sticky.
         if (selectedState == "degraded" && !selectedQualified) return null
-        if (wdttTag.isEmpty() || selectedTag.isEmpty()) return null
         if (pinnedTag.isEmpty()) {
             // Anchor a successful failover before applying startup preference.
             // The failed member's probe may still look healthy for a short time.
@@ -71,11 +76,6 @@ object WdttPlusNetworkPolicy {
             // selection must not be mistaken for startup and pulled back to WDTT.
             if (!allowInitialWdttPin) return null
             return wdttTag.takeIf { wdttState == "ok" || wdttState == "degraded" }
-        }
-        // On cellular, a backup is temporary: return to WDTT after its probes
-        // confirm recovery instead of leaving the backup pinned indefinitely.
-        if (pinnedTag != wdttTag && phase == "ready" && wdttState == "ok" && wdttQualified) {
-            return wdttTag
         }
         if (selectedTag == pinnedTag) return null
         if (phase != "ready" || (pinnedState != "dead" && pinnedState != "cooldown")) return null

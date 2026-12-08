@@ -140,10 +140,15 @@ class WdttPlusNetworkPolicyTest {
             wdttTag = "wdtt",
             wdttState = "ok",
             pinnedState = "ok",
-            selectedState = "ok",
-            wdttQualified = false,
-        ) == null)
+            selectedState = "degraded",
+            selectedQualified = false,
+        ) == "wdtt")
         assertTrue(target("ready", "wdtt", "backup", "ok", "dead", "ok") == "wdtt")
+        // A reserve stays selected until WDTT health has actually recovered.
+        for (state in listOf("untested", "degraded", "dead", "cooldown")) {
+            assertTrue(target("ready", "backup", "backup", state, "ok", "ok") == null)
+        }
+        assertTrue(target("suspended", "backup", "backup", "ok", "ok", "ok") == null)
         // Startup's untested WDTT is not a confirmed outage and must not pin a backup.
         assertTrue(target("probing", "backup", "", "untested", "", "ok") == null)
         assertTrue(target("ready", "backup", "wdtt", "dead", "dead", "untested") == null)

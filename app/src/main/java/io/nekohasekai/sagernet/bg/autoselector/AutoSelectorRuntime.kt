@@ -614,7 +614,6 @@ object AutoSelectorRuntime {
             pinnedState = pinned?.state.orEmpty(),
             selectedState = selected?.state.orEmpty(),
             selectedQualified = selected?.qualified == true,
-            wdttQualified = wdtt.qualified,
             allowInitialWdttPin = initialObservation && sample.lastSwitchReason != "failover succeeded",
             // lastSwitchReason is the core's *last* reason and remains set after the event.
             // Only treat it as a fresh failover when this sample observed a new selection event;
