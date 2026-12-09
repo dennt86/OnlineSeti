@@ -8,6 +8,25 @@ import org.junit.Test
 class WdttPlusNetworkPolicyTest {
 
     @Test
+    fun recoveredWdttDoesNotWaitForOldFailuresToExpire() {
+        val recovery = WdttPlusNetworkPolicy.RecoveryConfirmation()
+        assertFalse(recovery.observe(100, 100, 100, "degraded", false))
+        assertFalse(recovery.observe(110, 110, 100, "degraded", false))
+        assertFalse(recovery.observe(110, 110, 100, "degraded", false))
+        assertTrue(recovery.observe(120, 120, 100, "degraded", false))
+        assertTrue(WdttPlusNetworkPolicy.cellularPinTarget(
+            "ready", "backup", "backup", "wdtt", "degraded", "ok", "ok",
+            wdttRecoveryConfirmed = true,
+        ) == "wdtt")
+        assertFalse(recovery.observe(130, 120, 100, "degraded", false))
+        assertFalse(recovery.observe(140, 140, 100, "degraded", false))
+        assertFalse(recovery.observe(150, 150, 100, "degraded", true))
+        assertFalse(recovery.observe(160, 160, 100, "degraded", false))
+        assertFalse(recovery.observe(170, 170, 100, "cooldown", false))
+        assertFalse(recovery.observe(180, 180, 100, "degraded", false))
+    }
+
+    @Test
     fun firstObservedNetworkRequiresAutoSelectorRecheck() {
         assertTrue(WdttPlusNetworkPolicy.needsAutoSelectorRecheck(null, true))
         assertTrue(WdttPlusNetworkPolicy.needsAutoSelectorRecheck(null, false))

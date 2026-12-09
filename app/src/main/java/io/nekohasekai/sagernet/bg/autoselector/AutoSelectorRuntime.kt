@@ -78,6 +78,7 @@ object AutoSelectorRuntime {
         val lastProbeDiagnostics = mutableMapOf<String, String>()
         var preferredSelectInFlight = false
         var lastPreferredSelectMs = 0L
+        val wdttRecovery = WdttPlusNetworkPolicy.RecoveryConfirmation()
     }
 
     private class Measuring(val selectorId: Long, val selectorName: String, val count: Int)
@@ -601,8 +602,11 @@ object AutoSelectorRuntime {
         selectionChanged: Boolean,
     ) {
         val wdttTag = run.preferredWdttTag ?: return
-        if (sample.suspended) return
         val wdtt = sample.members.firstOrNull { it.tag == wdttTag } ?: return
+        val recovered = run.wdttRecovery.observe(
+            wdtt.lastProbeMs, wdtt.lastOkMs, sample.lastSwitchMs, wdtt.state, sample.suspended,
+        )
+        if (sample.suspended) return
         val pinned = sample.members.firstOrNull { it.tag == sample.pinnedTag }
         val selected = sample.members.firstOrNull { it.tag == sample.selectedTag }
         val target = WdttPlusNetworkPolicy.cellularPinTarget(
@@ -614,6 +618,7 @@ object AutoSelectorRuntime {
             pinnedState = pinned?.state.orEmpty(),
             selectedState = selected?.state.orEmpty(),
             selectedQualified = selected?.qualified == true,
+            wdttRecoveryConfirmed = recovered,
             allowInitialWdttPin = initialObservation && sample.lastSwitchReason != "failover succeeded",
             // lastSwitchReason is the core's *last* reason and remains set after the event.
             // Only treat it as a fresh failover when this sample observed a new selection event;

@@ -116,3 +116,6 @@ runs:
           unset SIGNING_KEYSTORE_B64 SIGNING_STORE_PASSWORD SIGNING_KEY_ALIAS SIGNING_KEY_PASSWORD
         fi
         ./gradlew --stacktrace ${{ inputs.tasks }}
+    - name: Verify WDTT fix in packaged native libraries
+      shell: bash
+      run: python3 buildScript/check_wdtt_capacity.py app/build/outputs/apk

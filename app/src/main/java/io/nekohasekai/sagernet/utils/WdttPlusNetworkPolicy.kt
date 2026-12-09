@@ -6,6 +6,24 @@ import app.qthrone.mobile.SagerNet
 /** WDTT Plus is allowed only when Android's current default upstream is a cellular network. */
 object WdttPlusNetworkPolicy {
 
+    /** Count distinct fresh successes, not repeated UI polls or old rolling-window failures. */
+    class RecoveryConfirmation {
+        private var lastProbe = 0L
+        private var successes = 0
+        fun observe(probeMs: Long, okMs: Long, afterMs: Long, state: String, suspended: Boolean): Boolean {
+            if (suspended || probeMs <= afterMs || state !in setOf("ok", "degraded")) {
+                lastProbe = probeMs
+                successes = 0
+                return false
+            }
+            if (probeMs > lastProbe) {
+                successes = if (okMs >= probeMs) successes + 1 else 0
+                lastProbe = probeMs
+            }
+            return successes >= 2
+        }
+    }
+
     data class FallbackCandidate(val id: Long, val type: String, val usable: Boolean, val latencyMs: Int)
 
     /** Pure policy function kept separate so the fail-closed transport rule is straightforward to verify. */
@@ -54,12 +72,14 @@ object WdttPlusNetworkPolicy {
         selectedQualified: Boolean = true,
         allowInitialWdttPin: Boolean = true,
         stabilizeSelectedAfterFailover: Boolean = false,
+        wdttRecoveryConfirmed: Boolean = false,
     ): String? {
         if (wdttTag.isEmpty() || selectedTag.isEmpty()) return null
         // Qualification ranks candidates by latency as well as health. WDTT is
         // preferred on cellular even when healthy probes are slower than reserves.
         // Recovery must also work when the currently selected reserve is degraded.
-        if (pinnedTag.isNotEmpty() && pinnedTag != wdttTag && phase == "ready" && wdttState == "ok") {
+        if (pinnedTag.isNotEmpty() && pinnedTag != wdttTag && phase == "ready" &&
+            (wdttState == "ok" || (wdttState == "degraded" && wdttRecoveryConfirmed))) {
             return wdttTag
         }
         // A degraded member can still be a useful automatic fallback, but pinning it
