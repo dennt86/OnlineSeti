@@ -19,7 +19,15 @@ if __name__ == "__main__":
     paths = []
     for arg in sys.argv[1:]:
         path = Path(arg)
-        paths.extend(path.rglob("*.apk") if path.is_dir() else [path])
+        # Gradle also emits instrumentation APKs, which contain tests only.
+        # Explicit file arguments still receive the full strict check.
+        if path.is_dir():
+            paths.extend(
+                apk for apk in path.rglob("*.apk")
+                if "androidTest" not in apk.relative_to(path).parts
+            )
+        else:
+            paths.append(path)
     if not paths:
         raise SystemExit("No APKs to verify")
     for path in paths:
