@@ -267,7 +267,7 @@ internal class ChainBuilder(
                 state.error = "Failed to cast to Custom for Xray full config hop"
                 return ingressTag
             }
-            val userXrayConfig = custom.configObject()
+            val userXrayConfig = custom.xrayRuntimeConfig()
             if (userXrayConfig.isEmpty()) {
                 state.error = "Custom Xray full config is not valid JSON"
                 return ingressTag

@@ -274,7 +274,7 @@ class NativeTransportSettingsActivity : ProfileSettingsActivity<Outbound>() {
             "sessionsDir" to "Каталог сессий", "accessKey" to "Access Key", "secretKey" to "Secret Key",
             "pollIntervalMs" to "Опрос хранилища, мс", "writeIntervalMs" to "Запись в хранилище, мс",
             "idleTimeoutSec" to "Тайм-аут простоя, с", "maxFileSizeBytes" to "Наибольший объект, байт")
-        val choices = mapOf("hash_source" to listOf("manual","auto"),"vk_auth_mode" to listOf("anonymous","auto_js"),"mode" to listOf("raw","wg"), "obfs" to listOf("audio","video"),
+        val choices = mapOf("hash_source" to listOf("manual","auto"),"vk_auth_mode" to listOf("anonymous","auto_js","teams"),"mode" to listOf("raw","wg"), "obfs" to listOf("audio","video"),
             "vk_anon_path" to listOf("vkcalls","legacy"), "captcha_mode" to listOf("auto","wv","rjs"),
             "provider" to listOf("jitsi","telemost","wbstream"),
             "transport" to listOf("datachannel","vp8channel","seichannel","videochannel"),
@@ -285,25 +285,30 @@ class NativeTransportSettingsActivity : ProfileSettingsActivity<Outbound>() {
             "method" to listOf("chacha20-ietf-poly1305","aes-256-gcm","aes-128-gcm"))
         val captions=mapOf("backend_type" to listOf("SOCKS5","SSH","Shadowsocks"),"record_type" to app.qthrone.mobile.outbound.types.DnsTunnel.RECORD_TYPES.map { it.uppercase() },
             "congestion_control" to listOf("BBR","DCUBIC"),"encryption" to listOf("Нет","XOR","ChaCha20","AES-128-GCM","AES-192-GCM","AES-256-GCM"),"hash_source" to listOf("Вручную","Авто"),"mode" to listOf("RAW","WG"),"turn_tcp" to listOf("UDP","TCP"),
-            "vk_auth_mode" to listOf("Анонимно","Auto JS (аккаунт VK)"),"vk_anon_path" to listOf("Звонок VK","Капча"),"captcha_mode" to listOf("Автоматически, с переходом в браузер","Окно браузера","Автоматически"),
+            "vk_auth_mode" to listOf("По хешам","Auto JS (аккаунт VK)","VK Teams без аккаунта"),"vk_anon_path" to listOf("Звонок VK","Капча"),"captcha_mode" to listOf("Автоматически, с переходом в браузер","Окно браузера","Автоматически"),
             "provider" to listOf("Jitsi","Телемост","WBStream"),"obfs" to listOf("Аудио","Видео"))
         val editors=linkedMapOf<String,Preference>()
         val checkButton=Preference(requireContext()).apply {
             title="Проверить хеши";isPersistent=false;setIcon(R.drawable.ic_mobile_hash)
         }
         fun refreshEditors() {
-            val automatic = DataStore.profileCacheStore.getString(cache("hash_source")) == "auto"
+            val mode = DataStore.profileCacheStore.getString(cache("vk_auth_mode"))
+            val guest = editingOutbound.type == "wdttplus" && mode == "teams"
+            editors["hash_source"]?.isVisible = !guest
+            editors["captcha_mode"]?.isVisible = !guest
+            val automatic = guest || DataStore.profileCacheStore.getString(cache("hash_source")) == "auto"
             editors.filterKeys { it.startsWith("hash_") && it != "hash_source" }.values.forEach { it.isVisible = !automatic }
             checkButton.isVisible=!automatic
             checkButton.isEnabled=hashCheck!=null || fields.keys.any { it.startsWith("hash_") && it!="hash_source" && !DataStore.profileCacheStore.getString(cache(it)).isNullOrBlank() }
             editors["raw_port"]?.isEnabled=DataStore.profileCacheStore.getString(cache("mode"))!="wg"
             editors["vk_auth_mode"]?.apply {
-                isEnabled=autoJsAvailable()
-                // SimpleMenuPreference installs a SummaryProvider. Clear it before switching to
-                // a contextual summary; Preference.setSummary() rejects this mixed state.
+                isEnabled=true
                 summaryProvider = null
-                summary=if(isEnabled) "Создание звонка и получение TURN-реквизитов через привязанный VK-аккаунт"
-                    else "Доступно для действующей подписки после привязки VK-аккаунта в настройках"
+                summary=when(mode) {
+                    "teams" -> "VK Teams без аккаунта и хешей"
+                    "auto_js" -> if(autoJsAvailable()) "Auto JS через привязанный аккаунт VK" else "Для Auto JS привяжите VK или выберите VK Teams"
+                    else -> "По хешам звонков VK"
+                }
             }
             if(editingOutbound.type in listOf("qwdtt","wdttplus")) {
                 val count=editors.keys.filter { it.startsWith("hash_") && it != "hash_source" }.map { DataStore.profileCacheStore.getString(cache(it))?.trim().orEmpty() }.filter { it.isNotEmpty() }.distinct().size.coerceAtLeast(1)
@@ -393,6 +398,9 @@ class NativeTransportSettingsActivity : ProfileSettingsActivity<Outbound>() {
                 if(editingOutbound.type=="wdttplus" && key=="hash_source" && text=="auto") {
                     DataStore.profileCacheStore.putString(cache("vk_auth_mode"),"auto_js")
                     (editors["vk_auth_mode"] as? ListPreference)?.value="auto_js"
+                } else if(editingOutbound.type=="wdttplus" && key=="vk_auth_mode" && text=="auto_js") {
+                    DataStore.profileCacheStore.putString(cache("hash_source"),"auto")
+                    (editors["hash_source"] as? ListPreference)?.value="auto"
                 } else if(editingOutbound.type=="wdttplus" && key=="vk_auth_mode" && text!="auto_js" &&
                     DataStore.profileCacheStore.getString(cache("hash_source"))=="auto") {
                     DataStore.profileCacheStore.putString(cache("hash_source"),"manual")

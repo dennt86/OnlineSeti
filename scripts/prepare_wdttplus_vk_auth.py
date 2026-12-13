@@ -7,7 +7,7 @@ main = root / "main.go"
 creds = root / "creds.go"
 
 s = main.read_text(encoding="utf-8")
-old = 'SocksPassword        string `json:"socks_password,omitempty"`'
+old = 'SocksPassword        string         `json:"socks_password,omitempty"`'
 if 'VkAuth               string `json:"vk_auth,omitempty"`' not in s:
     assert s.count(old) == 1
     s = s.replace(old, old + '\n\tVkAuth               string `json:"vk_auth,omitempty"`')

@@ -101,7 +101,7 @@ object ProfileValidator {
                 fullConfig = true
             }
             if (outbound.subtype == Custom.CUSTOM_XRAY_FULL_CONFIG) {
-                val xrayConf = JsonInput.parseObjectOrNull(outbound.config)?.takeIf { it.isNotEmpty() }
+                val xrayConf = runCatching { outbound.xrayRuntimeConfig() }.getOrNull()?.takeIf { it.isNotEmpty() }
                     ?: return invalid("Custom Xray full config is not valid JSON")
                 // Throne never runs these; it prepends its own bridge inbound instead.
                 xrayConf.remove("inbounds")
@@ -132,7 +132,7 @@ object ProfileValidator {
      * its inbounds): the core's error, null when it passes. Geo asset errors are returned too, for the caller to name.
      */
     fun xrayFullConfigError(config: String): String? {
-        val xrayConf = JsonInput.parseObjectOrNull(config)?.takeIf { it.isNotEmpty() }
+        val xrayConf = runCatching { Custom().apply { subtype=Custom.CUSTOM_XRAY_FULL_CONFIG; this.config=config }.xrayRuntimeConfig() }.getOrNull()?.takeIf { it.isNotEmpty() }
             ?: return "Custom Xray full config is not valid JSON"
         xrayConf.remove("inbounds")
         return try {

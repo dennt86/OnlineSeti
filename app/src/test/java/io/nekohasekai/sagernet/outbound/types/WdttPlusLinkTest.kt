@@ -5,6 +5,36 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class WdttPlusLinkTest {
+    @Test fun teamsSurvivesRefreshWithoutPersonalToken() {
+        val profile = WdttPlus().apply {
+            server = "example.org"
+            password = "test"
+            vkAuthMode = "teams"
+            hashSource = "auto"
+        }
+        val saved = WdttPlus().apply { assertTrue(parseFromJson(profile.exportToJson())) }
+        assertEquals("teams", saved.vkAuthMode)
+        val incoming = WdttPlus().apply { server = profile.server; password = profile.password; vkAuthMode = "auto_js" }
+        assertTrue(app.qthrone.mobile.bg.carrier.CarrierPlan.requiresAutoJsToken(incoming))
+        app.qthrone.mobile.bg.carrier.NativeHashPolicy.preserve(incoming, listOf(saved))
+        assertEquals("teams", incoming.vkAuthMode)
+        assertFalse(app.qthrone.mobile.bg.carrier.CarrierPlan.requiresAutoJsToken(incoming))
+    }
+
+    @Test fun legacyXhttpPreservesSubscriptionAndMultipleUsers() {
+        val profile = Custom().apply {
+            subtype = Custom.CUSTOM_XRAY_OUTBOUND
+            config = """{"protocol":"vless","settings":{"vnext":[{"address":"example.org","port":443,"users":[{"id":"test"}]}]},"streamSettings":{"network":"xhttp"}}"""
+        }
+        val runtime = profile.xrayRuntimeConfig()
+        assertEquals("test",runtime.obj("settings").string("id"))
+        assertEquals("none",runtime.obj("settings").string("encryption"))
+        assertEquals("xhttp",runtime.obj("streamSettings").string("network"))
+        assertTrue(profile.configObject().obj("settings").contains("vnext"))
+        profile.config = profile.config.replace("""{"id":"test"}""","""{"id":"a"},{"id":"b"}""")
+        assertTrue(profile.xrayRuntimeConfig().obj("settings").contains("vnext"))
+    }
+
     private val hash = "abcDEF123_-xyz789"
 
     @Test fun connectLinksBecomeWdttPlusProfiles() {

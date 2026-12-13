@@ -18,6 +18,7 @@ import app.qthrone.mobile.aidl.ISagerNetServiceCallback
 import app.qthrone.mobile.appwidget.Widgets
 import app.qthrone.mobile.bg.autoselector.AutoSelectorRuntime
 import app.qthrone.mobile.bg.autoselector.AutoSelectorProfiles
+import app.qthrone.mobile.bg.carrier.CarrierPool
 import app.qthrone.mobile.bg.carrier.CarrierPlan
 import app.qthrone.mobile.bg.carrier.VkAutoJsPolicy
 import app.qthrone.mobile.bg.carrier.VkRelayAccount
@@ -593,16 +594,7 @@ class BaseService {
                         DataStore.waitingForPhysicalNetwork = true
                         if (data.state == State.Connected) data.changeState(State.Connecting)
                     }
-                    val current = data.proxy?.profile
-                    if (current?.type == "wdttplus") {
-                        val fallback = wdttWifiFallback(current)
-                        if (fallback != null) {
-                            DataStore.wdttNetworkFallbackOrigin = current.id
-                            DataStore.wdttNetworkFallbackProfile = fallback.id
-                            DataStore.selectedProxy = fallback.id
-                            Logs.w("WDTT Plus uplink lost; queued ${fallback.displayName()} until replacement network is validated")
-                        }
-                    }
+                    // Wait for a validated replacement before choosing a Wi-Fi fallback.
                     return@start
                 }
                 val validated = SagerNet.connectivity.getNetworkCapabilities(network)
@@ -614,10 +606,11 @@ class BaseService {
                     DataStore.vpnService?.updateUnderlyingNetwork()
                     if (DataStore.waitingForPhysicalNetwork) {
                         Logs.i("Physical network available but not validated; keeping VPN in waiting state")
-                        return@start
                     }
+                    // A candidate network may disappear again before Android validates it.
+                    return@start
                 }
-                if (validated && DataStore.waitingForPhysicalNetwork) {
+                if (DataStore.waitingForPhysicalNetwork) {
                     Logs.i("Physical network validated; resuming protocol selection")
                     DataStore.waitingForPhysicalNetwork = false
                     if (data.state == State.Connecting) data.changeState(State.Connected)
@@ -635,6 +628,9 @@ class BaseService {
                     SagerNet.underlyingNetwork = network
                     DataStore.vpnService?.updateUnderlyingNetwork()
                     val cellularDefault = WdttPlusNetworkPolicy.isCellularDefault()
+                    if (cellularDefault && (uplinkRecovered || (previousNetwork != null && previousNetwork != network))) {
+                        data.binder.launch(Dispatchers.IO) { CarrierPool.networkRecovered() }
+                    }
                     if (previousNetwork != network) {
                         Logs.i("Physical uplink available; network changed=${previousNetwork != null} cellular=$cellularDefault interface=${link.interfaceName ?: "unknown"}")
                     }
@@ -651,7 +647,10 @@ class BaseService {
                     observedCellular = cellularDefault
                     val fallbackOriginId = DataStore.wdttNetworkFallbackOrigin
                     val fallbackProfileId = DataStore.wdttNetworkFallbackProfile
-                    val wdttAutoJsReady = VkRelayAccount.cachedAccessTokenForAutoJs() != null
+                    val wdttAutoJsReady = VkRelayAccount.cachedAccessTokenForAutoJs() != null ||
+                        DataStore.wdttNetworkFallbackOrigin.takeIf { it > 0L }?.let { id ->
+                            SagerDatabase.proxyDao.getById(id)?.let { it.type == "wdttplus" && !CarrierPlan.requiresAutoJsToken(it.outbound) }
+                        } == true
                     if (WdttPlusNetworkPolicy.shouldRestoreCellularWdtt(
                             cellularDefault, DataStore.selectedProxy, fallbackOriginId, fallbackProfileId,
                             wdttAvailable = wdttAutoJsReady,
@@ -770,7 +769,10 @@ class BaseService {
             val data = data
             this as Context
             val cellularDefault = WdttPlusNetworkPolicy.isCellularDefault()
-            val wdttAutoJsReady = VkRelayAccount.cachedAccessTokenForAutoJs() != null
+            val wdttAutoJsReady = VkRelayAccount.cachedAccessTokenForAutoJs() != null ||
+                        DataStore.wdttNetworkFallbackOrigin.takeIf { it > 0L }?.let { id ->
+                            SagerDatabase.proxyDao.getById(id)?.let { it.type == "wdttplus" && !CarrierPlan.requiresAutoJsToken(it.outbound) }
+                        } == true
             if (WdttPlusNetworkPolicy.shouldRestoreCellularWdtt(
                     cellularDefault, DataStore.selectedProxy,
                     DataStore.wdttNetworkFallbackOrigin, DataStore.wdttNetworkFallbackProfile,

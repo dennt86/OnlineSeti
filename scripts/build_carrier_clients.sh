@@ -43,10 +43,10 @@ python3 "$ROOT/scripts/prepare_android_captcha.py" "$SOURCE/qThrone/qwdtt"
 (cd "$SOURCE/qThrone/qwdtt"; gofmt -w creds.go csqtt_bridge.go bridge_config.go vk_account.go; go build -trimpath -buildmode=pie -ldflags='-s -w -checklinkname=0' -o "$OUT/libqwdtt.so" .)
 cp "$SOURCE/qThrone/qwdtt/LICENSE" "$OUT/qWDTT-LICENSE"
 # WDTT Plus: its own native client, built as its Gradle task builds libclient.so.
-WDTTPLUS=f706ccd373685bbde20cae33b2b7f400e8335ecc
+WDTTPLUS=d5b1048bf8adceb173bd6bbd6f4b042714a55055
 fetch_source "$SOURCE/wdttplus" https://github.com/Ivan4537/WDTT-Plus.git "$WDTTPLUS"
 python3 "$ROOT/scripts/prepare_wdttplus_vk_auth.py" "$SOURCE/wdttplus/go_client"
-python3 "$ROOT/scripts/prepare_wdttplus_recovery.py" "$SOURCE/wdttplus/go_client"
+# TARVIS v22 includes the recovery backport. The regression tests below remain mandatory.
 python3 "$ROOT/scripts/prepare_wdttplus_socks_capacity.py" "$SOURCE/wdttplus/go_client"
 python3 "$ROOT/scripts/prepare_wdttplus_unified_capacity.py" "$SOURCE/wdttplus/go_client"
 cp "$ROOT/scripts/wdttplus_socks_capacity_test.go" "$SOURCE/wdttplus/go_client/onlineseti_socks_capacity_test.go"

@@ -32,6 +32,7 @@ class WdttPlus : Qwdtt() {
         // Default those imports to the account flow; explicit "anonymous" remains
         // respected, and CarrierPlan still enforces the subscription + linked-account policy.
         if (!obj.contains("vk_auth_mode")) vkAuthMode = "auto_js"
+        if (obj.string("vk_auth_mode") == "teams") vkAuthMode = "teams"
         wgPort = if (obj.contains("wg_port")) obj.int("wg_port") else 56001
         localPort = if (obj.contains("local_port")) obj.int("local_port") else 9000
         maxWorkers = if (obj.contains("max_workers")) obj.int("max_workers") else 0
@@ -98,7 +99,8 @@ class WdttPlus : Qwdtt() {
         require(server.isNotBlank() && serverPort in 1..65535)
         require(password.isNotEmpty() && password.none { it == '\n' || it == '\r' })
         require(deviceId.isNotEmpty() && deviceId.none { it == '\n' || it == '\r' })
-        require((hashSource == "auto" || hashes.size in 1..4) && workers in 9..108 && captchaMode in listOf("auto", "wv", "rjs"))
+        val guest = vkAuthMode == "teams"
+        require((guest || hashSource == "auto" || hashes.size in 1..4) && workers in 9..108 && captchaMode in listOf("auto", "wv", "rjs"))
         // Flags as WDTT Plus's TunnelManager passes them; Go boolean flags only as -flag=value.
         val args = mutableListOf(
             "-peer", Hosts.displayAddress(server, serverPort), "-startup-config-stdin=true",
@@ -110,11 +112,12 @@ class WdttPlus : Qwdtt() {
             "-device-id", deviceId, "-device-info", deviceInfo(),
             "-config-first-start=true",
         )
-        if (hashes.size > 1) args += "-hash-fallback=true"
+        if (guest) args += "-vk-teams=true"
+        else if (hashes.size > 1) args += "-hash-fallback=true"
         args += listOf("-captcha-mode", captchaMode)
         // "hashes" is not passed on: it lets the log redactor hide every hash on its own.
         return jsonObjectOf("args" to JsonArray.of(*args.toTypedArray()), "hashes" to JsonArray.of(*hashes.toTypedArray()), "start" to jsonObjectOf(
-            "vk_hashes" to hashes.joinToString(","), "connection_password" to password,
+            "vk_hashes" to (if (guest) "" else hashes.joinToString(",")), "connection_password" to password,
             "custom_vk_client_id" to "", "custom_vk_client_secret" to "",
             "socks_username" to credentials.username, "socks_password" to credentials.password))
     }

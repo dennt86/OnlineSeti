@@ -70,6 +70,16 @@ class CarrierProcess private constructor(private val process: Process, private v
             )
         }
     }
+    fun networkRecovered() {
+        if (kind != CarrierKind.WDTTPLUS || closed.get()) return
+        runCatching {
+            synchronized(process) {
+                process.outputStream.write("CONNECTION_RECOVERED\n".toByteArray())
+                process.outputStream.flush()
+            }
+        }.onFailure { moe.matsuri.nb4a.utils.CoreLog.write("[Warning] WDTT recovery signal failed") }
+    }
+
     fun recoveryFailure(): Pair<String,Boolean>? {
         if(closed.get() || captcha.waiting) return null
         if(captcha.userCancelled) return "Подтверждение VK отменено" to true
@@ -212,6 +222,19 @@ class CarrierProcess private constructor(private val process: Process, private v
                         val running = CarrierProcess(child, config,allowInteractions,kind,onStatus)
                         owner = running
                         if (launchConfig != null) {
+                            if ("-vk-teams=true" in command) {
+                                val directory = File(app.qthrone.mobile.ktx.app.noBackupFilesDir, "wdttplus/teams")
+                                check(directory.isDirectory || directory.mkdirs())
+                                val secrets = launchConfig.getJSONObject("start")
+                                val identity = listOf(command[command.indexOf("-peer")+1],
+                                    command[command.indexOf("-device-id")+1], secrets.getString("connection_password")).joinToString("\u0000")
+                                fun digest(label: String) = java.security.MessageDigest.getInstance("SHA-256")
+                                    .digest("teams/$label\u0000$identity".toByteArray())
+                                val id = digest("id").take(16).joinToString("") { "%02x".format(it.toInt() and 255) }
+                                secrets.put("teams_store", File(directory,"$id.enc").absolutePath)
+                                secrets.put("teams_key", android.util.Base64.encodeToString(digest("key"),
+                                    android.util.Base64.URL_SAFE or android.util.Base64.NO_WRAP or android.util.Base64.NO_PADDING))
+                            }
                             val start = android.util.Base64.encodeToString(launchConfig.getJSONObject("start").toString().toByteArray(Charsets.UTF_8),
                                 android.util.Base64.URL_SAFE or android.util.Base64.NO_PADDING or android.util.Base64.NO_WRAP)
                             val line = "START_CONFIG|" + start + '\n'

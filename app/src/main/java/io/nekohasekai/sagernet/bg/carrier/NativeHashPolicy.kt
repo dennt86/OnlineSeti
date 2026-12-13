@@ -17,6 +17,7 @@ object NativeHashPolicy {
         }
         matches.singleOrNull()?.let {
             incoming.deviceId=it.deviceId
+            if (incoming.type == "wdttplus") incoming.vkAuthMode = it.vkAuthMode
             incoming.deviceIdProvided=true
             incoming.hashSource = it.hashSource; incoming.hashSourceChosen = true
             // The subscription owns its leading slots; local trailing slots survive until replaced.

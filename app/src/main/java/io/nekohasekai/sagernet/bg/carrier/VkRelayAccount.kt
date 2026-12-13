@@ -187,6 +187,7 @@ object VkRelayAccount {
                 for (profile in SagerDatabase.proxyDao.getAll()) {
                     val outbound = profile.outbound as? Qwdtt ?: continue
                     if (outbound.type !in listOf("qwdtt", "wdttplus")) continue
+                    if (outbound.vkAuthMode == "teams") continue
                     outbound.hashSource = "auto"
                     outbound.hashSourceChosen = true
                     profile.putOutbound(outbound)

@@ -17,6 +17,12 @@ object CarrierPool {
     private val probeStartup=NativeProbeStartupGate()
     fun activePlan(key:String):CarrierPlan?=synchronized(entries) { entries[key]?.takeUnless { it.closing }?.plan }
     fun isActive(plan:CarrierPlan)=synchronized(entries) { entries[plan.key]?.let { !it.closing && it.plan===plan }==true }
+    fun networkRecovered() {
+        val active = synchronized(entries) {
+            entries.values.filterNot { it.closing || it.latencyProbe }.mapNotNull { it.process }
+        }
+        active.forEach { it.networkRecovered() }
+    }
     fun recoveryFailure(plan:CarrierPlan):Pair<String,Boolean>?=synchronized(entries) {
         entries[plan.key]?.takeUnless { it.closing }?.process?.recoveryFailure()
     }
