@@ -38,7 +38,14 @@ class CarrierPlan private constructor(
                     "WDTT Plus Auto JS требует профиль из действующей подписки и привязанный VK-аккаунт"
                 }
             }
-            val runtimeProfile = if(wdttPlus != null && autoJs && profile.hashSource == "auto") {
+            val runtimeProfile = if(profile is app.qthrone.mobile.outbound.types.Mrtt &&
+                profile.provider=="vk" && !(profile.useServer && profile.hasServerBinding())) {
+                val token=VkRelayAccount.cachedAccessTokenForAutoJs() ?: throw IllegalArgumentException("MRTT: войдите в VK в настройках")
+                app.qthrone.mobile.outbound.types.Mrtt().also {
+                    check(it.parseFromJson(profile.exportToJson()))
+                    it.turnAccount=app.qthrone.mobile.outbound.json.jsonObjectOf("provider" to "vk","token" to token,"device_id" to it.deviceId)
+                }
+            } else if(wdttPlus != null && autoJs && profile.hashSource == "auto") {
                 val copy = app.qthrone.mobile.outbound.OutboundFactory.newByType(wdttPlus.type) as Qwdtt
                 check(copy.parseFromJson(wdttPlus.exportToJson()))
                 // Auto JS owns one VK Calls conversation and fetches TURN credentials directly

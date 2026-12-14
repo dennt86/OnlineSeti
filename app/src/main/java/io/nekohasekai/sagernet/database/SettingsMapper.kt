@@ -190,9 +190,13 @@ object SettingsMapper {
 
         private fun load(gid: Long): SelectorGroup? {
             val group = (if (gid > 0) SagerDatabase.groupDao.getById(gid) else null) ?: return null
+            val cellularDefault = WdttPlusNetworkPolicy.isCellularDefault()
             val cachedAutoJsToken = app.qthrone.mobile.bg.carrier.VkRelayAccount.cachedAccessTokenForAutoJs() != null
             val members = SagerDatabase.proxyDao.getByGroup(gid).mapNotNull { entity ->
                 val outbound = entity.outbound
+                if (outbound is app.qthrone.mobile.outbound.types.Mrtt &&
+                    (!cellularDefault || !outbound.availableForSelection())
+                ) return@mapNotNull null
                 if (outbound?.type == "wdttplus" &&
                     app.qthrone.mobile.bg.carrier.CarrierPlan.requiresAutoJsToken(outbound) &&
                     !cachedAutoJsToken
@@ -201,7 +205,6 @@ object SettingsMapper {
                     null
                 } else SelectorMember(entity.id, outbound, entity.latency, entity.latencyAt, entity.testCountry.orEmpty())
             }
-            val cellularDefault = WdttPlusNetworkPolicy.isCellularDefault()
             val wdttCount = members.count { it.outbound?.type == "wdttplus" }
             if (wdttCount > 0) {
                 Logs.i(

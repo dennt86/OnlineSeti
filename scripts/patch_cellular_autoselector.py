@@ -103,6 +103,113 @@ def patch(core: Path):
     replace_once(selector,
         'func (s *AutoSelector) updateNetworkSelectionLocked(network string, qualified []*rankedNode, byTag map[string]*rankedNode, now time.Time) {\n',
         'func (s *AutoSelector) updateNetworkSelectionLocked(network string, qualified []*rankedNode, byTag map[string]*rankedNode, now time.Time) {\n\tif (s.suspended || now.Before(s.recoveryUntil)) && s.selectedFor(network) != nil { return }\n')
+
+    replace_once(options,
+        '\tPinnedFailoverFailures int ' + chr(96) + 'json:"pinned_failover_failures,omitempty"' + chr(96),
+        '\tPinnedFailoverFailures int ' + chr(96) + 'json:"pinned_failover_failures,omitempty"' + chr(96) +
+        '\n\tCellularReserve []string ' + chr(96) + 'json:"cellular_reserve,omitempty"' + chr(96))
+    replace_once(selector,
+        '\trecoveryUntil time.Time\n',
+        '\trecoveryUntil time.Time\n\tcellularReserve map[string]bool\n')
+    replace_once(selector,
+        '\ts.pinnedFailoverFailures = options.PinnedFailoverFailures\n',
+        '\ts.cellularReserve = make(map[string]bool, len(options.CellularReserve))\n'
+        '\tfor _, tag := range options.CellularReserve {\n'
+        '\t\tif common.Contains(s.tags, tag) {\n\t\t\ts.cellularReserve[tag] = true\n\t\t}\n\t}\n'
+        '\ts.pinnedFailoverFailures = options.PinnedFailoverFailures\n')
+    replace_once(selector,
+        'if node.tier != tierHealthy {\n\t\thealth := s.members[s.pinnedTag]',
+        'if len(s.cellularReserve) > 0 {\n'
+        '\t\tif health := s.members[s.pinnedTag]; health != nil && health.consecutiveProbeFailures >= s.pinnedFailoverFailures {\n'
+        '\t\t\treturn nil\n\t\t}\n\t}\n'
+        '\tif node.tier != tierHealthy {\n\t\thealth := s.members[s.pinnedTag]')
+    replace_once(selector,
+        '\tqualified := applyBaselines(eligible, s.baselines, s.expected)\n',
+        '\tqualified := s.qualifyCellularReserves(applyBaselines(eligible, s.baselines, s.expected), eligible)\n')
+    replace_once(selector,
+        'func (s *AutoSelector) refreshActiveSetLocked() {',
+        '''// Keep the best healthy member of each backup tier even if expected is one.
+func (s *AutoSelector) qualifyCellularReserves(qualified, eligible []*rankedNode) []*rankedNode {
+	if len(s.cellularReserve) == 0 {
+		return qualified
+	}
+	result := append([]*rankedNode(nil), qualified...)
+	hasMRTT, hasRegular := false, false
+	for _, node := range result {
+		if node.tag == s.pinnedTag {
+			continue
+		}
+		if s.cellularReserve[node.tag] {
+			hasMRTT = true
+		} else {
+			hasRegular = true
+		}
+	}
+	for _, node := range eligible {
+		if node.tag == s.pinnedTag {
+			continue
+		}
+		switch {
+		case s.cellularReserve[node.tag] && !hasMRTT:
+			result = append(result, node)
+			hasMRTT = true
+		case !s.cellularReserve[node.tag] && !hasRegular:
+			result = append(result, node)
+			hasRegular = true
+		}
+	}
+	slices.SortStableFunc(result, func(left, right *rankedNode) int {
+		if s.cellularReserve[left.tag] == s.cellularReserve[right.tag] {
+			return 0
+		}
+		if s.cellularReserve[left.tag] {
+			return -1
+		}
+		return 1
+	})
+	return result
+}
+
+func (s *AutoSelector) refreshActiveSetLocked() {''')
+    replace_once(selector,
+        '\t// Incumbent stays unless a challenger beats it by more than the tolerance.',
+        '\t// Latency tolerance only applies inside the same cellular tier.\n'
+        '\tif current != nil && s.cellularReserve[candidates[0].tag] != s.cellularReserve[current.Tag()] {\n'
+        '\t\ts.setSelectedLocked(s.outbounds[candidates[0].tag], network, "cellular reserve priority", now, true)\n'
+        '\t\treturn\n\t}\n\n'
+        '\t// Incumbent stays unless a challenger beats it by more than the tolerance.')
+    replace_once(selector,
+        '\tif urgent || len(s.benchOrder) == 0 {\n\t\treturn batch\n\t}',
+        '''	if len(s.cellularReserve) > 0 {
+		// The probe budget must reach both reserves even when active_size is one.
+		for _, tag := range []string{s.pinnedTag} {
+			if tag != "" && !seen[tag] {
+				batch = append(batch, tag)
+				seen[tag] = true
+			}
+		}
+		hasMRTT, hasRegular := false, false
+		for _, node := range s.ranked {
+			if node.tag == s.pinnedTag {
+				continue
+			}
+			preferred := s.cellularReserve[node.tag]
+			if preferred && !hasMRTT || !preferred && !hasRegular {
+				if !seen[node.tag] {
+					batch = append(batch, node.tag)
+					seen[node.tag] = true
+				}
+				if preferred {
+					hasMRTT = true
+				} else {
+					hasRegular = true
+				}
+			}
+		}
+	}
+	if urgent || len(s.benchOrder) == 0 {
+		return batch
+	}''')
     shutil.copyfile(Path(__file__).with_name("autoselector_recovery_test.go"), target / "protocol/group/onlineseti_recovery_test.go")
     subprocess.run(["go", "mod", "edit", f"-replace={MODULE}=./.qthrone/sing-box-cellular"], cwd=core, check=True)
 

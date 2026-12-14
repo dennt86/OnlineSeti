@@ -19,6 +19,10 @@ object NativeHashPolicy {
             incoming.deviceId=it.deviceId
             if (incoming.type == "wdttplus") incoming.vkAuthMode = it.vkAuthMode
             incoming.deviceIdProvided=true
+            if(incoming is app.qthrone.mobile.outbound.types.Mrtt) {
+                // Keep the device identity, but respect account choices and worker limits from the panel.
+                return
+            }
             incoming.hashSource = it.hashSource; incoming.hashSourceChosen = true
             // The subscription owns its leading slots; local trailing slots survive until replaced.
             if (it.hashSource == "manual") incoming.hashes = mergeSlots(incoming.hashes,it.hashes,
@@ -30,6 +34,7 @@ object NativeHashPolicy {
         }
     }
     fun workerLimit(profile:Qwdtt):Int {
+        if(profile.type=="mrtt") return app.qthrone.mobile.outbound.types.Mrtt.MAX_WORKERS
         val slots=if(profile.type=="csqtt") 6 else 4
         val hashes=if(profile.hashSource=="auto") slots else profile.hashes.size.coerceIn(1,slots)
         // WDTT Plus groups 9 workers each up to 108 whatever the hash count.

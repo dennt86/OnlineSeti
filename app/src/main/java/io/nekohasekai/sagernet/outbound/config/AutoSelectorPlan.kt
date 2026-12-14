@@ -4,6 +4,7 @@ import app.qthrone.mobile.outbound.Outbound
 import app.qthrone.mobile.outbound.OutboundFactory
 import app.qthrone.mobile.outbound.types.AutoSelector
 import app.qthrone.mobile.outbound.types.Custom
+import app.qthrone.mobile.utils.WdttPlusNetworkPolicy
 import java.util.EnumMap
 import java.util.regex.Pattern
 import java.util.regex.PatternSyntaxException
@@ -20,7 +21,7 @@ enum class AutoSelectorSkip(@JvmField val reason: String) {
     ManagementEndpoint("OpenVPN or OpenConnect profile"),
     NameFilter("filtered out by name"),
     CountryFilter("filtered out by country"),
-    MobileNetworkOnly("WDTT Plus requires a mobile network"),
+    MobileNetworkOnly("profile requires a mobile network for automatic selection"),
     Unavailable("last test failed"),
     XrayFullChained("Xray full config cannot be combined with the group's proxies"),
 
@@ -66,9 +67,10 @@ internal fun effectivePinnedMember(
 ): Long {
     if (wdttPlusPreferred) {
         builtMembers.firstOrNull { it.outbound?.type == "wdttplus" }?.let { return it.id }
+        builtMembers.firstOrNull { it.outbound?.type == "mrtt" }?.let { return it.id }
     }
     val configured = builtMembers.firstOrNull { it.id == configuredPinnedId } ?: return -1L
-    if (!wdttPlusPreferred && configured.outbound?.type == "wdttplus") return -1L
+    if (!wdttPlusPreferred && WdttPlusNetworkPolicy.requiresCellularForAutoSelection(configured.outbound?.type)) return -1L
     return configuredPinnedId
 }
 
@@ -184,43 +186,27 @@ class AutoSelectorPlanner @JvmOverloads constructor(
             return plan
         }
 
-        var ordered = orderMembers(members, selector.pool, selector, group, now)
-        plan.truncated = ordered.size > selector.poolCap
-        if (plan.truncated) {
-            val wdttId = ordered.firstOrNull { id -> group.members.firstOrNull { it.id == id }?.outbound?.type == "wdttplus" }
-            val cellularFallbackId = if (group.wdttPlusPreferred && wdttId != null) {
-                ordered.firstOrNull { id ->
-                    id != wdttId && group.members.firstOrNull { it.id == id }?.outbound?.type != "wdttplus"
-                }
-            } else null
-            ordered = ordered.take(selector.poolCap)
-            if (!group.wdttPlusPreferred && wdttId != null && wdttId !in ordered) ordered = ordered + wdttId
-            // Even pool_cap=1 must leave an ordinary route available if cellular WDTT fails.
-            if (cellularFallbackId != null && cellularFallbackId !in ordered) ordered = ordered + cellularFallbackId
+        val ordered = orderMembers(members, selector.pool, selector, group, now)
+        val byId = group.members.associateBy { it.id }
+        val necessary = if (group.wdttPlusPreferred) {
+            // A small pool or build cap must still leave a route in every available tier.
+            ordered.distinctBy { WdttPlusNetworkPolicy.cellularPriority(byId[it]?.outbound?.type) }
+        } else {
+            ordered.filter { byId[it]?.outbound?.type == "wdttplus" }.take(1)
         }
-        plan.pool = ordered
-        val wdttId = ordered.firstOrNull { id -> group.members.firstOrNull { it.id == id }?.outbound?.type == "wdttplus" }
-        val buildPrefix = ordered.take(selector.buildLimit)
-        val cellularFallbackId = if (group.wdttPlusPreferred && wdttId != null) {
-            ordered.firstOrNull { id ->
-                id != wdttId && group.members.firstOrNull { it.id == id }?.outbound?.type != "wdttplus"
-            }
-        } else null
-        plan.build = if (cellularFallbackId != null && cellularFallbackId !in buildPrefix) {
-            // Cellular WDTT is preferred and pinned, but it cannot be the only running member:
-            // the ordinary profile is the actual failover when WDTT or VK authentication fails.
-            buildPrefix + cellularFallbackId
-        } else if (!group.wdttPlusPreferred && wdttId != null && buildPrefix.none { it == wdttId }) {
-            // On Wi-Fi preserve WDTT Plus as an emergency member even when the normal build limit would drop it.
-            (buildPrefix + wdttId).distinct()
-        } else buildPrefix
-        if (ordered.size > selector.buildLimit) {
-            val byId = group.members.associateBy { it.id }
-            val networkPinnedWdtt = group.wdttPlusPreferred && plan.build.any { byId[it]?.outbound?.type == "wdttplus" }
+        fun keepTiers(ids: List<Long>, limit: Int): List<Long> {
+            val chosen = (ids.take(limit) + necessary).toHashSet()
+            return ids.filter { it in chosen }
+        }
+        plan.truncated = ordered.size > selector.poolCap
+        plan.pool = keepTiers(ordered, selector.poolCap)
+        plan.build = keepTiers(plan.pool, selector.buildLimit)
+        if (plan.pool.size > selector.buildLimit) {
             // WDTT is deliberately first and pinned on cellular. Its fresh probe is performed by the running core;
             // waiting for the app's separate URL-test here can strand a network-change rebuild on a long timeout.
             plan.needsRanking = plan.build.any {
-                !(networkPinnedWdtt && byId[it]?.outbound?.type == "wdttplus") &&
+                !(group.wdttPlusPreferred &&
+                    WdttPlusNetworkPolicy.requiresCellularForAutoSelection(byId[it]?.outbound?.type)) &&
                     effectiveLatency(byId[it], selector, now) == 0
             }
         }
@@ -287,12 +273,14 @@ class AutoSelectorPlanner @JvmOverloads constructor(
 
     // eligibilityOf (cpp:50-82); null = eligible.
     private fun eligibilityOf(
-        member: SelectorMember, selector: AutoSelector, filters: Filters, now: Long, wdttPlusAllowed: Boolean,
+        member: SelectorMember, selector: AutoSelector, filters: Filters, now: Long, group: SelectorGroup,
         forceRetest: Boolean,
     ): AutoSelectorSkip? {
         val outbound = member.outbound ?: return AutoSelectorSkip.Missing
         val type = outbound.type
-        if (type == "wdttplus" && !wdttPlusAllowed) return AutoSelectorSkip.MobileNetworkOnly
+        if (type == "wdttplus" && !group.wdttPlusAllowed ||
+            type == "mrtt" && !group.wdttPlusPreferred
+        ) return AutoSelectorSkip.MobileNetworkOnly
         if (type == "chain" || type == "autoselector") return AutoSelectorSkip.MetaType
         if (type == "tailscale") return AutoSelectorSkip.Tailscale
         if (type == "openvpn" || type == "openconnect") return AutoSelectorSkip.ManagementEndpoint
@@ -316,8 +304,8 @@ class AutoSelectorPlanner @JvmOverloads constructor(
         }
         // Only a fresh failure excludes a member; an old one would exile it permanently.
         // Saved failures may belong to the previous network; retain WDTT as a possible live-tested fallback.
-        val wdttFallback = type == "wdttplus" && wdttPlusAllowed
-        if (!wdttFallback && !forceRetest && selector.excludeUnavailable && member.latency < 0 && hasFreshResult(member, selector, now)) {
+        val cellularTransport = WdttPlusNetworkPolicy.requiresCellularForAutoSelection(type)
+        if (!cellularTransport && !forceRetest && selector.excludeUnavailable && member.latency < 0 && hasFreshResult(member, selector, now)) {
             return AutoSelectorSkip.Unavailable
         }
         return null
@@ -335,7 +323,7 @@ class AutoSelectorPlanner @JvmOverloads constructor(
         for (member in group.members) {
             if (member.id == selectorId) continue
             if (plan != null) plan.membersInGroup++
-            val skip = eligibilityOf(member, selector, filters, now, group.wdttPlusAllowed, member.id in forceRetest)
+            val skip = eligibilityOf(member, selector, filters, now, group, member.id in forceRetest)
             if (skip != null && skip != AutoSelectorSkip.Unavailable) {
                 skips.merge(skip, 1, Int::plus)
                 continue
@@ -378,7 +366,7 @@ class AutoSelectorPlanner @JvmOverloads constructor(
         val placed = HashSet<Long>()
         if (group.wdttPlusPreferred) {
             val byId = group.members.associateBy { it.id }
-            members.filter { byId[it]?.outbound?.type == "wdttplus" }
+            members.filter { WdttPlusNetworkPolicy.requiresCellularForAutoSelection(byId[it]?.outbound?.type) }
                 .sortedWith(byLatency(selector, group, now))
                 .forEach { if (placed.add(it)) ordered.add(it) }
         }
@@ -401,9 +389,9 @@ class AutoSelectorPlanner @JvmOverloads constructor(
         val byId = group.members.associateBy { it.id }
         return Comparator { left, right ->
             if (group.wdttPlusPreferred) {
-                val leftWdtt = byId[left]?.outbound?.type == "wdttplus"
-                val rightWdtt = byId[right]?.outbound?.type == "wdttplus"
-                if (leftWdtt != rightWdtt) return@Comparator if (leftWdtt) -1 else 1
+                val leftPriority = WdttPlusNetworkPolicy.cellularPriority(byId[left]?.outbound?.type)
+                val rightPriority = WdttPlusNetworkPolicy.cellularPriority(byId[right]?.outbound?.type)
+                if (leftPriority != rightPriority) return@Comparator leftPriority.compareTo(rightPriority)
             }
             val leftLatency = effectiveLatency(byId[left], selector, now)
             val rightLatency = effectiveLatency(byId[right], selector, now)

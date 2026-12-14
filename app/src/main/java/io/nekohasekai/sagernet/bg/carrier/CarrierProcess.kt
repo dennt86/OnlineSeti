@@ -13,6 +13,7 @@ import kotlin.coroutines.coroutineContext
 
 enum class CarrierKind(val executable: String, val configFlag: String, val minimumApi: Int) {
     QWDTT("libqwdtt.so", "-config", 24),
+    MRTT("libmrtt.so", "-config", 26),
     CSQTT("libqwdtt.so", "-csqtt-config", 26),
     OPENFLUX("libopenflux.so", "--qthrone-config", 24),
     OLCRTC("libolcrtc.so", "--qthrone-config", 24),
@@ -27,7 +28,7 @@ enum class CarrierKind(val executable: String, val configFlag: String, val minim
 
 /** These clients report worker/statistics health that the service watchdog can use safely. */
 internal val CarrierKind.supportsServiceWatchdog: Boolean
-    get() = this == CarrierKind.QWDTT || this == CarrierKind.WDTTPLUS
+    get() = this == CarrierKind.QWDTT || this == CarrierKind.WDTTPLUS || this == CarrierKind.MRTT
 
 /** Per-launch credentials, deliberately without a generated toString() containing secrets. */
 class CarrierBridgeCredentials(val username: String, val password: String) {
@@ -48,7 +49,7 @@ class CarrierProcess private constructor(private val process: Process, private v
     private val unavailableCall = AtomicBoolean(false)
     private class UnavailableCall:IllegalStateException("VK: выбранный хеш недоступен; звонок не найден")
     private class TransientStartup:IllegalStateException("Временная ошибка авторизации VK; повторите подключение")
-    private val captcha=CarrierCaptchaBridge(process,allowUi=allowInteractions,client=when(kind) { CarrierKind.CSQTT -> "csqtt"; CarrierKind.WDTTPLUS -> "wdttplus"; else -> "qwdtt" })
+    private val captcha=CarrierCaptchaBridge(process,allowUi=allowInteractions,client=when(kind) { CarrierKind.CSQTT,CarrierKind.MRTT -> "csqtt"; CarrierKind.WDTTPLUS -> "wdttplus"; else -> "qwdtt" })
     private val health=NativeTransportHealth()
     suspend fun awaitWorkers(minimum:Int) {
         if(kind!=CarrierKind.WDTTPLUS || minimum<=0 || health.hasAtLeastWorkers(minimum)) return
@@ -210,7 +211,11 @@ class CarrierProcess private constructor(private val process: Process, private v
                             .directory(if (launchConfig != null) sessionDirectory else nativeDirectory).redirectErrorStream(true)
                         if (launchConfig != null) builder.environment()["LD_LIBRARY_PATH"] = nativeDirectory.absolutePath
                         builder.environment()["XDG_CACHE_HOME"] = privateDirectory.absolutePath
-                        // The original CSQTT app caps the Rust client's worker pool the same way.
+                        // Keep native scratch files private to this session.
+                        if (kind == CarrierKind.MRTT) {
+                            builder.environment()["MRTT_DIAGNOSTICS"]="1"
+                            builder.environment()["TMPDIR"]=sessionDirectory.absolutePath
+                        }
                         if (kind == CarrierKind.CSQTT) {
                             builder.environment()["RAYON_NUM_THREADS"] = "2"
                             // Lifecycle events (stream count, panel restarts) for the watchdog; no addresses or hashes.

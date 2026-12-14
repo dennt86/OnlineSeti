@@ -10,6 +10,7 @@ internal class NativeTransportHealth(private val clock: () -> Long = { System.na
     private var everActive = false
     private var statsSeen = false
     private var peak = 0
+    private var mrttDiagnostics = false
     private var zeroEventAt = 0L
     private var serverRestartAt = 0L
     private var wrapTimeouts = 0
@@ -32,6 +33,21 @@ internal class NativeTransportHealth(private val clock: () -> Long = { System.na
             if (count > 0) { everActive = true; wrapTimeouts = 0 }
         }
         workers?.let { peak = maxOf(peak, it) }
+        if(line.contains("[MRTT diagnostic]")) {
+            mrttDiagnostics=true
+            if(line.contains("[MRTT diagnostic] READY")) {
+                workers=maxOf(1, workers ?: 0)
+                peak=maxOf(peak,1)
+                everActive=true
+                zeroEventAt=0
+                serverRestartAt=0
+            }
+            if(line.contains("[MRTT diagnostic] ACTIVE_ZERO")) {
+                workers=0
+                if(zeroEventAt==0L) zeroEventAt=clock()
+            }
+            if(line.contains("[MRTT diagnostic] SERVER_RESTART")) serverRestartAt=clock()
+        }
         // CSQTT's own events, the ones the original app restarts on.
         if (line.contains("[CSQTT diagnostic] ACTIVE_ZERO")) { workers = 0; zeroEventAt = clock() }
         if (line.contains("[CSQTT diagnostic] SERVER_RESTART")) serverRestartAt = clock()
@@ -71,7 +87,7 @@ internal class NativeTransportHealth(private val clock: () -> Long = { System.na
         if (!starting) {
             // Original CSQTT: a panel restart of the server, or streams dropped from their peak, after 4 s.
             if (serverRestartAt > 0 && clock() - serverRestartAt >= 4_000) return true
-            if (zeroEventAt > 0 && peak >= 9 && (workers ?: 0) < peak && clock() - zeroEventAt >= 4_000) return true
+            if (zeroEventAt > 0 && (peak >= 9 || (mrttDiagnostics && peak >= 1)) && (workers ?: 0) < peak && clock() - zeroEventAt >= 4_000) return true
             if ((workers ?: 0) >= peak) zeroEventAt = 0
         }
         if ((workers ?: 0) > 0) {

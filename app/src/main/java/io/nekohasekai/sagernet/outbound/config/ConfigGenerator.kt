@@ -675,6 +675,7 @@ class ConfigGenerator @JvmOverloads constructor(
         val warm = JsonArray()
         var pinnedTag = ""
         val memberTags = JsonArray()
+        val cellularReserveTags = JsonArray()
         val members = LinkedHashMap<String, Long>()
         for ((idx, planned) in plannedMembers.withIndex()) {
             val bridges = planned.bridges
@@ -703,6 +704,7 @@ class ConfigGenerator @JvmOverloads constructor(
             memberTags.add(tag)
             members[tag] = member.id
             if (member.id == effectivePinnedId) pinnedTag = tag
+            if (tracked.wdttPlusPreferred && member.outbound?.type == "mrtt") cellularReserveTags.add(tag)
             if (member.latency != 0 && member.latencyAt > 0 && selector.resultValidityMins > 0) {
                 val age = builtAt - member.latencyAt
                 if (age >= 0 && age <= selector.resultValidityMins.toLong() * 60) {
@@ -733,6 +735,7 @@ class ConfigGenerator @JvmOverloads constructor(
         )
         if (warm.isNotEmpty()) group["warm"] = warm
         if (pinnedTag.isNotEmpty()) group["pinned"] = pinnedTag
+        if (cellularReserveTags.isNotEmpty()) group["cellular_reserve"] = cellularReserveTags
         if (selector.maxRTTms > 0) group["max_rtt"] = "${selector.maxRTTms}ms"
         // Never the latency test URL: that one is fetched through the proxy and is routinely blocked directly.
         val connectivityUrl = selector.connectivityURL.ifEmpty { settings.directTestUrl }

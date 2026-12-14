@@ -578,6 +578,7 @@ class BaseService {
             // "reset on network change" switch is applied by NativeInterface's monitor callback.
             var observedNetwork=SagerNet.underlyingNetwork
             var observedValidated: Boolean? = null
+            var uplinkLostAt: Long? = null
             // Seed from Android's current physical default network. This value is recreated on
             // every service restart; leaving it null makes the first callback request another
             // selector rebuild on every restart, creating a startup/rebuild loop.
@@ -590,6 +591,7 @@ class BaseService {
                     SagerNet.underlyingNetwork=null
                     DataStore.vpnService?.updateUnderlyingNetwork()
                     if (hadNetwork) {
+                        uplinkLostAt = android.os.SystemClock.elapsedRealtime()
                         Logs.w("Physical uplink lost; pausing VPN connected state until Android provides a validated replacement network")
                         DataStore.waitingForPhysicalNetwork = true
                         if (data.state == State.Connected) data.changeState(State.Connecting)
@@ -641,6 +643,11 @@ class BaseService {
                         cellularDefault,
                         defaultNetworkChanged = previousNetwork != network,
                     )
+                    val briefCellularRecovery = WdttPlusNetworkPolicy.keepSelectionAfterCellularOutage(
+                        observedCellular, cellularDefault,
+                        uplinkLostAt?.let { android.os.SystemClock.elapsedRealtime() - it },
+                    )
+                    uplinkLostAt = null
                     if (observedCellular != cellularDefault) {
                         Logs.i("Default uplink changed: network=$network cellular=$cellularDefault previousCellular=$observedCellular")
                     }
@@ -689,6 +696,17 @@ class BaseService {
                         val selector = current.outbound as? app.qthrone.mobile.outbound.types.AutoSelector
                         if (selector != null) {
                             val members = ProfileManager.members(selector.gid)
+                            val activeIds = if (briefCellularRecovery)
+                                data.proxy?.takeIf { it.boxOrNull != null }?.config?.autoSelector?.memberIds else null
+                            if (activeIds != null && members.any {
+                                    it.id in activeIds && WdttPlusNetworkPolicy.requiresCellularForAutoSelection(it.type)
+                                }
+                            ) {
+                                Logs.i("Brief cellular outage resolved. Keeping active mobile selector")
+                                // The socket reset and carrier recovery above keep the running selector intact.
+                                upstreamInterfaceName = link.interfaceName
+                                return@start
+                            }
                             val wdttPlusIds = members.filter { it.type == "wdttplus" }.map { it.id }
                             // A previous manual WDTT choice is persisted as an auto-selector pin. On a
                             // cellular startup there may be no network-type transition callback, so clear

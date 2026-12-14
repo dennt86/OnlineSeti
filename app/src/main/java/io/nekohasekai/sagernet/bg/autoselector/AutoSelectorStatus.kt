@@ -42,6 +42,7 @@ data class AutoSelectorStatus(
     /** The runtime's last notice (a refused pin, a rebuild), "" = none. */
     val notice: String = "",
     val noticeAtMs: Long = 0,
+    val selectedAverageMs: Int = 0,
 ) {
 
     /** AutoSelectorMemberView. */
@@ -141,6 +142,7 @@ data class AutoSelectorStatus(
             "core_phase" to corePhase,
             "selected_id" to selectedId,
             "selected_name" to selectedName,
+            "selected_average_ms" to selectedAverageMs,
             "pinned_id" to pinnedId,
             "last_switch_ms" to lastSwitchMs,
             "last_switch_reason" to lastSwitchReason,
@@ -194,6 +196,7 @@ data class AutoSelectorStatus(
                 corePhase = obj.string("core_phase"),
                 selectedId = if (obj.contains("selected_id")) obj.integer("selected_id") else -1,
                 selectedName = obj.string("selected_name"),
+                selectedAverageMs = obj.int("selected_average_ms"),
                 pinnedId = if (obj.contains("pinned_id")) obj.integer("pinned_id") else -1,
                 lastSwitchMs = obj.integer("last_switch_ms"),
                 lastSwitchReason = obj.string("last_switch_reason"),

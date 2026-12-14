@@ -29,6 +29,20 @@ object WdttPlusNetworkPolicy {
     /** Pure policy function kept separate so the fail-closed transport rule is straightforward to verify. */
     fun isCellularDefault(hasCellular: Boolean, hasWifi: Boolean): Boolean = hasCellular && !hasWifi
 
+    fun requiresCellularForAutoSelection(type: String?): Boolean = type == "wdttplus" || type == "mrtt"
+
+    fun cellularPriority(type: String?): Int = when (type) {
+        "wdttplus" -> 0
+        "mrtt" -> 1
+        else -> 2
+    }
+
+    fun keepSelectionAfterCellularOutage(
+        previousCellular: Boolean?,
+        cellular: Boolean,
+        outageMs: Long?,
+    ): Boolean = previousCellular == true && cellular && outageMs != null && outageMs in 0..30_000L
+
     /** The first observed default network matters too: an auto-selector may have started before Android reported it. */
     fun needsAutoSelectorRecheck(
         previousCellularDefault: Boolean?,
@@ -117,7 +131,7 @@ object WdttPlusNetworkPolicy {
     /** Prefer the configured automatic selector on Wi-Fi, then fall back to the best usable normal profile. */
     fun wifiFallback(selectedId: Long, candidates: List<FallbackCandidate>): FallbackCandidate? =
         candidates.asSequence()
-            .filter { it.id != selectedId && it.usable && it.type != "wdttplus" }
+            .filter { it.id != selectedId && it.usable && !requiresCellularForAutoSelection(it.type) }
             .sortedWith(compareBy<FallbackCandidate> { if (it.type == "autoselector") 0 else 1 }
                 .thenBy { when {
                     it.latencyMs > 0 -> 0

@@ -187,7 +187,7 @@ object ProfileImport {
                     return
                 }
                 val type=doc.string("type").lowercase()
-                if (type in listOf("qwdtt","wdtt","wdttplus","openflux","olcrtc","dnstt","vaydns","slipstream","masterdns","s3bypass",
+                if (type in listOf("qwdtt","wdtt","wdttplus","mrtt","openflux","olcrtc","dnstt","vaydns","slipstream","masterdns","s3bypass",
                         "chain","autoselector","custom","xrayvless")) {
                     val outbound=OutboundFactory.newByType(type)
                     if(outbound.parseFromJson(doc)) produce(outbound) else log("Invalid $type profile")
@@ -425,6 +425,15 @@ object ProfileImport {
                 val payload=OutboundFactory.decodeJsonLink(line,line.startsWith("throne://add/",ignoreCase=true))
                 if(payload==null) log("Invalid JSON profile link")
                 else document(payload,allowBase64=false,needParse=true,depth=depth+1,overrideName=overrideName)
+                return
+            }
+            if (line.startsWith(app.qthrone.mobile.outbound.types.Mrtt.SUBSCRIPTION_SCHEME, ignoreCase = true)) {
+                val links = app.qthrone.mobile.outbound.types.Mrtt.decodeSubscription(line)
+                if (links == null) log("Invalid MRTT subscription")
+                else for ((name, link) in links) {
+                    val outbound = OutboundFactory.newByType("mrtt")
+                    if (outbound.parseFromLink(link)) { outbound.name = name; produce(outbound) }
+                }
                 return
             }
             if (line.startsWith("vpn://", ignoreCase = true)) {

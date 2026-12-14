@@ -135,6 +135,7 @@ class NativeTransportSettingsActivity : ProfileSettingsActivity<Outbound>() {
         write(document)
         val order = when(type) {
             "qwdtt" -> listOf("name","server","server_port","mode","password","hash_source") + (1..4).map { "hash_$it" } + listOf("raw_port","workers","turn_tcp","vk_anon_path","captcha_mode","obfs","go_dns","device_id")
+            "mrtt" -> listOf("name","server","server_port","password","provider","use_server","workers","turn_transport","srtp_mode","device_id")
             "wdttplus" -> listOf("name","server","server_port","wg_port","local_port","password","hash_source","vk_auth_mode") + (1..4).map { "hash_$it" } + listOf("workers","captcha_mode","device_id")
             "openflux" -> listOf("name","secret") + openFluxKinds.map { "transport_$it" } + listOf("context")
             "dnstt" -> listOf("name","domain","pubkey","resolvers") + backendFields
@@ -236,8 +237,13 @@ class NativeTransportSettingsActivity : ProfileSettingsActivity<Outbound>() {
             result["backend"]=backend
         }
         if(type in dnsTypes) for(key in listOf("cert","idle_timeout","keepalive")) if(result.string(key).isBlank()) result.remove(key)
+        if(type=="mrtt") result["tag"]=result.string("name")
         val candidate = OutboundFactory.newByType(type)
         require(candidate.parseFromJson(result)) { "Проверьте параметры профиля" }
+        if(candidate is app.qthrone.mobile.outbound.types.Mrtt && candidate.provider=="vk" &&
+            !(candidate.useServer && candidate.hasServerBinding())) {
+            candidate.turnAccount=app.qthrone.mobile.outbound.json.jsonObjectOf("provider" to "vk","token" to "validation")
+        }
         (candidate as NativeCarrier).privateConfig(1080,1081,CarrierBridgeCredentials("validation","validation"))
         require(parseFromJson(result))
     }
@@ -258,7 +264,7 @@ class NativeTransportSettingsActivity : ProfileSettingsActivity<Outbound>() {
             "device_id" to "Идентификатор устройства", "vk_anon_path" to "Авторизация VK", "captcha_mode" to "Режим капчи",
             "secret" to "Секрет", "context" to "Контекст", "codec" to "Кодек",
             "negotiate" to "Согласование транспорта", "transports" to "Транспорты (JSON)",
-            "provider" to "Сервис", "transport" to "Транспорт", "room" to "Комната / ссылка",
+            "use_server" to "Серверная привязка MDTT", "turn_transport" to "Транспорт TURN", "srtp_mode" to "Режим SRTP", "provider" to "Сервис", "transport" to "Транспорт", "room" to "Комната / ссылка",
             "key" to "Ключ (64 HEX)", "token" to "Токен сервиса", "channel" to "Канал комнаты", "dns" to "DNS",
             "vp8-fps" to "VP8: кадров/с", "vp8-batch" to "VP8: кадров в пакете", "fps" to "SEI: кадров/с", "batch" to "SEI: кадров в пакете",
             "frag" to "SEI: размер фрагмента", "ack-ms" to "SEI: ожидание ACK, мс", "video-w" to "Видео: ширина", "video-h" to "Видео: высота",
@@ -274,9 +280,11 @@ class NativeTransportSettingsActivity : ProfileSettingsActivity<Outbound>() {
             "sessionsDir" to "Каталог сессий", "accessKey" to "Access Key", "secretKey" to "Secret Key",
             "pollIntervalMs" to "Опрос хранилища, мс", "writeIntervalMs" to "Запись в хранилище, мс",
             "idleTimeoutSec" to "Тайм-аут простоя, с", "maxFileSizeBytes" to "Наибольший объект, байт")
-        val choices = mapOf("hash_source" to listOf("manual","auto"),"vk_auth_mode" to listOf("anonymous","auto_js","teams"),"mode" to listOf("raw","wg"), "obfs" to listOf("audio","video"),
+        val mrtt = editingOutbound as? app.qthrone.mobile.outbound.types.Mrtt
+        val choices = mapOf("turn_transport" to listOf("udp","tcp"),"srtp_mode" to listOf("auto","wrap","dtls"),
+            "workers" to (if(mrtt!=null) (1..100).map { it.toString() } else listOf("9")),"hash_source" to listOf("manual","auto"),"vk_auth_mode" to listOf("anonymous","auto_js","teams"),"mode" to listOf("raw","wg"), "obfs" to listOf("audio","video"),
             "vk_anon_path" to listOf("vkcalls","legacy"), "captcha_mode" to listOf("auto","wv","rjs"),
-            "provider" to listOf("jitsi","telemost","wbstream"),
+            "provider" to (if(mrtt!=null) listOf("vk","teams","max") else listOf("jitsi","telemost","wbstream")),
             "transport" to listOf("datachannel","vp8channel","seichannel","videochannel"),
             "turn_tcp" to listOf("false","true"), "video-codec" to listOf("qrcode","tile"),
             "video-qr-recovery" to listOf("low","medium","high","highest"),
@@ -286,13 +294,20 @@ class NativeTransportSettingsActivity : ProfileSettingsActivity<Outbound>() {
         val captions=mapOf("backend_type" to listOf("SOCKS5","SSH","Shadowsocks"),"record_type" to app.qthrone.mobile.outbound.types.DnsTunnel.RECORD_TYPES.map { it.uppercase() },
             "congestion_control" to listOf("BBR","DCUBIC"),"encryption" to listOf("Нет","XOR","ChaCha20","AES-128-GCM","AES-192-GCM","AES-256-GCM"),"hash_source" to listOf("Вручную","Авто"),"mode" to listOf("RAW","WG"),"turn_tcp" to listOf("UDP","TCP"),
             "vk_auth_mode" to listOf("По хешам","Auto JS (аккаунт VK)","VK Teams без аккаунта"),"vk_anon_path" to listOf("Звонок VK","Капча"),"captcha_mode" to listOf("Автоматически, с переходом в браузер","Окно браузера","Автоматически"),
-            "provider" to listOf("Jitsi","Телемост","WBStream"),"obfs" to listOf("Аудио","Видео"))
+            "provider" to (if(mrtt!=null) listOf("VK","VK Teams без аккаунта","MAX через MDTT") else listOf("Jitsi","Телемост","WBStream")),"obfs" to listOf("Аудио","Видео"))
         val editors=linkedMapOf<String,Preference>()
         val checkButton=Preference(requireContext()).apply {
             title="Проверить хеши";isPersistent=false;setIcon(R.drawable.ic_mobile_hash)
         }
         fun refreshEditors() {
             val mode = DataStore.profileCacheStore.getString(cache("vk_auth_mode"))
+            if(mrtt!=null) {
+                val service=DataStore.profileCacheStore.getString(cache("provider"))
+                editors["use_server"]?.apply {
+                    isVisible=service!="teams" && mrtt.hasServerBinding()
+                    isEnabled=service!="max"
+                }
+            }
             val guest = editingOutbound.type == "wdttplus" && mode == "teams"
             editors["hash_source"]?.isVisible = !guest
             editors["captcha_mode"]?.isVisible = !guest
@@ -338,6 +353,7 @@ class NativeTransportSettingsActivity : ProfileSettingsActivity<Outbound>() {
                     setOnPreferenceChangeListener { _, next -> DataStore.profileCacheStore.putString(cache(path), next.toString()); true }
                 }
                 choices.containsKey(key) || key=="workers" -> SimpleMenuPreference(requireContext()).apply {
+                    if(key=="provider" && mrtt!=null) optionEnabled = { index -> index!=2 || runCatching { mrtt.serverBinding("max") }.isSuccess }
                     if(key == "hash_source") optionEnabled = { index -> index != 1 || (editingOutbound.type in listOf("qwdtt","wdttplus") && app.qthrone.mobile.bg.carrier.VkRelayAccount.linked() && !app.qthrone.mobile.bg.carrier.VkRelayAccount.needsRelink() && (editingOutbound.type != "wdttplus" || autoJsAvailable())) }
                     if(key == "vk_auth_mode") optionEnabled = { index -> index != 1 || autoJsAvailable() }
                     entryValues = (choices[key] ?: listOf("9")).toTypedArray()
@@ -348,11 +364,14 @@ class NativeTransportSettingsActivity : ProfileSettingsActivity<Outbound>() {
                 else -> (if(path in listOf("go_dns","dns")) AnchoredTextPreference(requireContext())
                     else if(path.startsWith("hash_") && path!="hash_source") HashTextPreference(requireContext())
                     else EditTextPreference(requireContext())).apply {
-                    summaryProvider = EditTextPreference.SimpleSummaryProvider.getInstance()
+                    if(mrtt!=null && key=="password") {
+                        summaryProvider = Preference.SummaryProvider<EditTextPreference> { if(it.text.isNullOrEmpty()) "Не задан" else "••••••••" }
+                    } else summaryProvider = EditTextPreference.SimpleSummaryProvider.getInstance()
                     positiveButtonText=getString(android.R.string.ok)
                     negativeButtonText=getString(android.R.string.cancel)
                     setOnBindEditTextListener {
                         it.inputType = when {
+                            mrtt!=null && key=="password" -> InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD
                             value is Number -> InputType.TYPE_CLASS_NUMBER
                             key in listOf("hashes","cert","pk") || value is JsonArray -> InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_MULTI_LINE
                             else -> InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS
@@ -407,7 +426,11 @@ class NativeTransportSettingsActivity : ProfileSettingsActivity<Outbound>() {
                     (editors["hash_source"] as? ListPreference)?.value="manual"
                 }
                 if(path.startsWith("hash_") && path!="hash_source") (editors[path] as? HashTextPreference)?.setCheckStatus(null)
-                if(path=="provider") {
+                if(path=="provider" && mrtt!=null && text=="max") {
+                    DataStore.profileCacheStore.putString(cache("use_server"),"true")
+                    (editors["use_server"] as? SwitchPreference)?.isChecked=true
+                }
+                if(path=="provider" && mrtt==null) {
                     val current=DataStore.profileCacheStore.getString(cache("transport"))
                     if((text=="telemost" && current in listOf("datachannel","seichannel")) || (text=="wbstream" && current=="datachannel")) {
                         DataStore.profileCacheStore.putString(cache("transport"),"vp8channel")

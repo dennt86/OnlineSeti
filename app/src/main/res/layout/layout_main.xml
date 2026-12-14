@@ -25,7 +25,7 @@
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_gravity="bottom"
-            android:background="?attr/colorPrimary"
+            android:background="@color/dashboard_nav_background"
             app:itemBackground="@drawable/mobile_nav_item_background"
             app:itemIconTint="@color/mobile_nav_tint"
             app:itemTextColor="@color/mobile_nav_tint"

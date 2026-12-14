@@ -32,7 +32,7 @@ object CarrierPool {
     }
     suspend fun acquire(plan:CarrierPlan, interactive: Boolean=true,latencyProbe:Boolean=!interactive,
         minimumWorkersBeforeReady:Int=0,onStatus:(NativeConnectionStage)->Unit={}):Lease {
-        if(!interactive && plan.kind == CarrierKind.QWDTT && activePlan(plan.key)==null) {
+        if(!interactive && plan.kind in listOf(CarrierKind.QWDTT, CarrierKind.MRTT) && activePlan(plan.key)==null) {
             // Do not publish a queued test entry: a user connection must not wait behind it.
             var lease:Lease?=null
             try {

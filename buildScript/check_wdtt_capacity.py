@@ -11,9 +11,14 @@ def check(path):
         if not libraries:
             raise ValueError(f"{path}: missing WDTT native transport")
         for name in libraries:
+            abi_dir = name.rsplit("/", 1)[0]
+            for transport in ("libmrtt.so", "libmdtt.so"):
+                native = f"{abi_dir}/{transport}"
+                if native not in apk.namelist() or apk.getinfo(native).file_size == 0:
+                    raise ValueError(f"{path}: missing or empty {native}")
             if MARKER not in apk.read(name):
                 raise ValueError(f"{path}: {name} has no unified proxy capacity fix")
-        print(f"Verified WDTT capacity fix: {path.name} ({len(libraries)} ABI)")
+        print(f"Verified MRTT, MDTT and WDTT capacity fix: {path.name} ({len(libraries)} ABI)")
 
 if __name__ == "__main__":
     paths = []

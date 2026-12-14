@@ -150,8 +150,10 @@ object AutoSelectorRuntime {
             val names = build.memberIds.associateWith { id -> profiles[id]?.outbound?.displayName().orEmpty() }
             val selector = AutoSelectorProfiles.load(build.selectorId)
             val selectorName = selector?.displayName().orEmpty().ifEmpty { proxy.profile.displayName() }
+            val coreManagesCellularTiers = WdttPlusNetworkPolicy.isCellularDefault() &&
+                build.memberIds.any { profiles[it]?.outbound?.type == "mrtt" }
             val preferredWdttTag = build.members.entries.firstOrNull { (_, id) ->
-                WdttPlusNetworkPolicy.isCellularDefault() &&
+                !coreManagesCellularTiers && WdttPlusNetworkPolicy.isCellularDefault() &&
                 profiles[id]?.outbound?.type == "wdttplus"
             }?.key
             val started = Run(
@@ -708,6 +710,9 @@ object AutoSelectorRuntime {
                 // AutoSelectorMonitor::SetBuild: "starting" until the first poll.
                 corePhase = sample?.phase ?: "starting",
                 selectedId = selectedId,
+                selectedAverageMs = sample?.members?.firstOrNull {
+                    it.tag == sample.selectedTag && it.isUsable
+                }?.averageMs ?: 0,
                 selectedName = run.names[selectedId].orEmpty().ifEmpty { sample?.selectedTag.orEmpty() },
                 pinnedId = sample?.pinnedTag?.let(ids::get) ?: -1L,
                 lastSwitchMs = sample?.lastSwitchMs ?: 0,

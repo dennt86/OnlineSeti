@@ -110,17 +110,7 @@ object VkRelayPreferences {
         })
         if(linked) fragment.lifecycleScope.launch {
             val avatar = withContext(Dispatchers.IO) {
-                runCatching {
-                    val url = VkRelayAccount.avatarUrl()
-                    if(!url.startsWith("https://")) return@runCatching null
-                    val client = OkHttpClient.Builder().callTimeout(10,TimeUnit.SECONDS).build()
-                    client.newCall(Request.Builder().url(url).build()).execute().use { response ->
-                        if(!response.isSuccessful) return@use null
-                        val stream = response.body?.byteStream() ?: return@use null
-                        val bytes = stream.readBytesBounded()
-                        BitmapFactory.decodeByteArray(bytes,0,bytes.size)
-                    }
-                }.getOrNull()
+                loadAvatar()
             }
             val latest=withContext(Dispatchers.IO) { VkRelayAccount.uiInfo() }
             if(fragment.isAdded && group.findPreference<Preference>("vkRelayAccount") === account && latest.linked) {
@@ -130,6 +120,18 @@ object VkRelayPreferences {
             }
         }
     }
+    internal fun loadAvatar() = runCatching {
+        val url = VkRelayAccount.avatarUrl()
+        if(!url.startsWith("https://")) return@runCatching null
+        val client = OkHttpClient.Builder().callTimeout(10,TimeUnit.SECONDS).build()
+        client.newCall(Request.Builder().url(url).build()).execute().use { response ->
+            if(!response.isSuccessful) return@use null
+            val stream = response.body?.byteStream() ?: return@use null
+            val bytes = stream.readBytesBounded()
+            BitmapFactory.decodeByteArray(bytes,0,bytes.size)
+        }
+    }.getOrNull()
+
     private fun java.io.InputStream.readBytesBounded(): ByteArray {
         val output = java.io.ByteArrayOutputStream()
         val buffer = ByteArray(8192)

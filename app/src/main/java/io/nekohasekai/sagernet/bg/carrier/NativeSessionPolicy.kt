@@ -5,10 +5,10 @@ import app.qthrone.mobile.outbound.json.JsonInput
 internal object NativeSessionPolicy {
     /** A broken WDTT Plus member must not prevent an auto-selector from starting its other profiles. */
     fun isOptionalAutoSelectorCarrier(autoSelector:Boolean,kind:CarrierKind):Boolean =
-        autoSelector && kind == CarrierKind.WDTTPLUS
+        autoSelector && kind in listOf(CarrierKind.WDTTPLUS, CarrierKind.MRTT)
 
     fun probeConfig(kind:CarrierKind,privateJson:String,interactive:Boolean,latencyProbe:Boolean=!interactive):String {
-        if((interactive && !latencyProbe) || kind != CarrierKind.QWDTT) return privateJson
+        if((interactive && !latencyProbe) || kind !in listOf(CarrierKind.QWDTT,CarrierKind.MRTT)) return privateJson
         return JsonInput.parseObject(privateJson).also {
             // Native auto captcha is allowed, visible prompts are refused by the Android bridge.
             it["probe_only"]=true;it["interactive_captcha"]=true
@@ -50,6 +50,14 @@ internal object NativeSessionPolicy {
                 .filterIsInstance<app.qthrone.mobile.outbound.json.JsonObject>()
                 .map { it.string("type")+" "+it.string(if(it.string("type")=="direct") "dial" else "url").trim() }.toSet()
             return carriers(first).intersect(carriers(second)).isNotEmpty()
+        }
+        if(firstKind==CarrierKind.MRTT && secondKind==firstKind) {
+            fun host(peer:String)=peer.substringBeforeLast(':').lowercase()
+            val a=JsonInput.parseObject(first)
+            val b=JsonInput.parseObject(second)
+            return host(a.string("peer")).isNotBlank() && host(a.string("peer"))==host(b.string("peer")) &&
+                a.string("password").isNotEmpty() && a.string("password")==b.string("password") &&
+                a.string("device_id")==b.string("device_id")
         }
         if(firstKind!=secondKind || firstKind != CarrierKind.QWDTT) return false
         val a=JsonInput.parseObject(first);val b=JsonInput.parseObject(second)

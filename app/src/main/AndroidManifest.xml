@@ -179,6 +179,8 @@
                 <data android:scheme="vmess" />
                 <data android:scheme="vless" />
                 <data android:scheme="trojan" />
+                <data android:scheme="mrtt" />
+                <data android:scheme="mrttsub" />
                 <data android:scheme="hysteria" />
                 <data android:scheme="hysteria2" />
                 <data android:scheme="hy2" />

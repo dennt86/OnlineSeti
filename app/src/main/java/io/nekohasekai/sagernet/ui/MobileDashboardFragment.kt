@@ -1,7 +1,13 @@
 package app.qthrone.mobile.ui
 
 import android.content.Intent
-import android.animation.ObjectAnimator
+import android.content.Context
+import android.net.ConnectivityManager
+import android.net.NetworkCapabilities
+import app.qthrone.mobile.update.UpdateAvailability
+import app.qthrone.mobile.update.UpdateManager
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.repeatOnLifecycle
 import android.graphics.Color
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
@@ -14,7 +20,7 @@ import android.view.ViewGroup
 import android.widget.FrameLayout
 import android.widget.ImageView
 import android.widget.LinearLayout
-import android.widget.ProgressBar
+
 import android.widget.ScrollView
 import android.widget.TextView
 import android.widget.Toast
@@ -39,16 +45,21 @@ import kotlinx.coroutines.withContext
 
 /** Native implementation of the focused home composition from the OnlineSeti interface preview. */
 class MobileDashboardFragment : ToolbarFragment() {
-    private var statePill: TextView? = null
-    private var stateDot: View? = null
+    private var orbit: PowerOrbit? = null
+    private var chart: RateChart? = null
+    private var upload: TextView? = null
+    private var updateDot: View? = null
+    private var avatar: ImageView? = null
+    private var network: TextView? = null
+    private var ping: TextView? = null
+    private var transport = ""
+    private var savedLatency = 0
+    private var manualServerName = ""
+    private var priorNetwork = ""
+    private var networkChangeAt = 0L
     private var powerIcon: ImageView? = null
-    private var powerProgress: ProgressBar? = null
     private var powerFrame: FrameLayout? = null
     private var powerCaption: TextView? = null
-    private var powerAura: View? = null
-    private var powerPulse: ObjectAnimator? = null
-    private var renderedPowerState: BaseService.State? = null
-    private var relayTransportActive = false
     private var relayProfileId = Long.MIN_VALUE
     private var vkAccountTitle: TextView? = null
     private var vkAccountSummary: TextView? = null
@@ -56,8 +67,7 @@ class MobileDashboardFragment : ToolbarFragment() {
     private var vkAccountReadyForSettings = false
     private var elapsed: TextView? = null
     private var selectedServer: TextView? = null
-    private var selectedMeta: TextView? = null
-    private var autoBadge: TextView? = null
+    private var networkIcon: ImageView? = null
     private var switchText: TextView? = null
     private var trafficText: TextView? = null
     private var sessionTrafficText: TextView? = null
@@ -77,14 +87,17 @@ class MobileDashboardFragment : ToolbarFragment() {
     override fun onCreateView(inflater: LayoutInflater, container: ViewGroup?, state: Bundle?): View {
         val context = requireContext()
         val column = LinearLayout(context).apply {
+            minimumWidth = dp(resources.configuration.screenWidthDp)
             orientation = LinearLayout.VERTICAL
             // Leave room to scroll the last cards clear of the fixed bottom navigation bar.
-            setPadding(dp(19), dp(8), dp(19), dp(96))
-            background = MobileHomeBackdrop()
+            setPadding(dp(14), dp(8), dp(14), dp(96))
+            background = if (MobilePalette.light || MobilePalette.oled) android.graphics.drawable.ColorDrawable(MobilePalette.background)
+                else GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, intArrayOf(0xff030e21.toInt(),0xff010c20.toInt(),0xff041328.toInt()))
         }
         val scroll = ScrollView(context).apply {
+            layoutParams = ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,ViewGroup.LayoutParams.MATCH_PARENT)
             isFillViewport = true
-            clipToPadding = false
+            clipToPadding = true
             addView(column, FrameLayout.LayoutParams(-1, -2))
         }
         // The redesigned home is edge-to-edge; keep its header below the status bar like the other tabs.
@@ -95,54 +108,53 @@ class MobileDashboardFragment : ToolbarFragment() {
         }
 
         val header = LinearLayout(context).apply { gravity = Gravity.CENTER_VERTICAL }
-        val brandMark = FrameLayout(context).apply {
-            background = rounded(if (MobilePalette.light) Color.rgb(224, 241, 249) else Color.rgb(18, 52, 91), 14)
-            addView(ImageView(context).apply {
-                setImageResource(R.drawable.ic_mobile_globe)
-                imageTintList = android.content.res.ColorStateList.valueOf(MobilePalette.accent(context))
-                contentDescription = null
-            }, FrameLayout.LayoutParams(dp(26), dp(26), Gravity.CENTER))
-        }
-        header.addView(brandMark, LinearLayout.LayoutParams(dp(42), dp(42)).apply { marginEnd = dp(11) })
+        header.addView(ImageView(context).apply {
+            setImageResource(R.drawable.ic_dashboard_shield)
+            imageTintList = android.content.res.ColorStateList.valueOf(if (MobilePalette.light) green else PowerOrbit.Mode.WDTT.color)
+        }, LinearLayout.LayoutParams(dp(35),dp(35)).apply { marginEnd = dp(9) })
         header.addView(TextView(context).apply {
-            text = "OnlineSeti"; textSize = 18f; setTextColor(MobilePalette.text)
-            setTypeface(typeface, Typeface.BOLD)
-            append(android.text.SpannableString(context.getString(R.string.app_name).removePrefix("OnlineSeti")).apply {
-                setSpan(android.text.style.ForegroundColorSpan(MobilePalette.muted), 0, length, 0)
-                setSpan(android.text.style.StyleSpan(Typeface.NORMAL), 0, length, 0)
-            })
-        }, LinearLayout.LayoutParams(0, dp(52), 1f))
-        column.addView(header)
-
-        val heading = LinearLayout(context).apply {
+            text = "OnlineSeti VPN"
             gravity = Gravity.CENTER_VERTICAL
-            setPadding(dp(2), dp(2), dp(2), dp(13))
+            setTextColor(MobilePalette.text)
+            setTypeface(typeface, Typeface.BOLD)
+            maxLines = 1
+            textSize = 26f
+            maxWidth = dp((resources.configuration.screenWidthDp - 201).coerceAtLeast(106))
+            androidx.core.widget.TextViewCompat.setAutoSizeTextTypeUniformWithConfiguration(this, 12, 26, 1, android.util.TypedValue.COMPLEX_UNIT_SP)
+        }, LinearLayout.LayoutParams(-2,dp(46)).apply { gravity = Gravity.CENTER_VERTICAL })
+        header.addView(TextView(context).apply {
+            text = if (BuildConfig.BUILD_TYPE == "client") "CLIENT" else "PRO"
+            textSize = 14f
+            setTextColor(Color.WHITE)
+            setTypeface(typeface,Typeface.BOLD)
+            setPadding(dp(6),dp(2),dp(6),dp(2))
+            background = rounded(Color.rgb(0,116,205),6)
+        }, LinearLayout.LayoutParams(-2,-2).apply { marginStart = dp(7) })
+        header.addView(View(context), LinearLayout.LayoutParams(0,1,1f))
+        val gear = FrameLayout(context).apply {
+            contentDescription = "Ещё и настройки"
+            setOnClickListener { (requireActivity() as MainActivity).selectPrimary(R.id.nav_mobile_more) }
+            addView(ImageView(context).apply {
+                setImageResource(R.drawable.ic_dashboard_gear)
+                imageTintList = android.content.res.ColorStateList.valueOf(MobilePalette.muted)
+            }, FrameLayout.LayoutParams(dp(31),dp(31),Gravity.CENTER))
+            updateDot = View(context).apply {
+                background = rounded(Color.rgb(255,185,28),9)
+                visibility = View.GONE
+            }
+            addView(updateDot,FrameLayout.LayoutParams(dp(10),dp(10),Gravity.END or Gravity.TOP).apply {
+                topMargin = dp(4); marginEnd = dp(4)
+            })
         }
-        heading.addView(TextView(context).apply {
-            text = "ЗАЩИЩЁННОЕ СОЕДИНЕНИЕ"; textSize = 10f; letterSpacing = .11f
-            setTextColor(MobilePalette.muted); setTypeface(typeface, Typeface.BOLD)
-        }, LinearLayout.LayoutParams(0, -2, 1f))
-        val pill = LinearLayout(context).apply {
-            gravity = Gravity.CENTER; orientation = LinearLayout.HORIZONTAL
-            setPadding(dp(10), dp(6), dp(10), dp(6)); background = statusPill(false)
-        }
-        stateDot = View(context).apply { background = rounded(MobilePalette.muted, 8) }
-        pill.addView(stateDot, LinearLayout.LayoutParams(dp(7), dp(7)).apply { marginEnd = dp(7) })
-        statePill = TextView(context).apply {
-            text = "ВЫКЛЮЧЕНО"; textSize = 10f; letterSpacing = .04f
-            setTextColor(MobilePalette.muted); setTypeface(typeface, Typeface.BOLD)
-        }
-        pill.addView(statePill)
-        heading.addView(pill)
-        column.addView(heading)
-
+        header.addView(gear,LinearLayout.LayoutParams(dp(48),dp(48)))
+        column.addView(header)
         val connectCard = LinearLayout(context).apply {
-            orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER
-            setPadding(dp(18), dp(15), dp(18), dp(15))
-            background = connectSurface()
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER
+            setPadding(0,dp(4),0,dp(20))
         }
         val powerControl = FrameLayout(context).apply {
-            background = powerRing(BaseService.State.Stopped)
+
             isClickable = true; isFocusable = true
             setOnClickListener {
                 animate().cancel()
@@ -164,36 +176,20 @@ class MobileDashboardFragment : ToolbarFragment() {
             true
         }
         powerFrame = powerControl
-        powerAura = View(context).apply {
-            background = GradientDrawable().apply {
-                shape = GradientDrawable.OVAL
-                setColor(if (MobilePalette.light) Color.rgb(216, 248, 231) else Color.rgb(20, 91, 67))
-                setStroke(dp(1), green)
-            }
-            alpha = 0f
-            visibility = View.GONE
-            importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
-        }
-        powerControl.addView(powerAura, FrameLayout.LayoutParams(dp(78), dp(78), Gravity.CENTER))
+        orbit = PowerOrbit(context)
+        powerControl.addView(orbit, FrameLayout.LayoutParams(-1,-1))
         powerIcon = ImageView(context).apply {
             setImageResource(R.drawable.ic_mobile_power)
             imageTintList = android.content.res.ColorStateList.valueOf(MobilePalette.accent(context))
             importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
         }
-        powerControl.addView(powerIcon, FrameLayout.LayoutParams(dp(44), dp(44), Gravity.CENTER))
-        powerProgress = ProgressBar(context).apply {
-            isIndeterminate = true
-            indeterminateTintList = android.content.res.ColorStateList.valueOf(MobilePalette.accent(context))
-            visibility = View.GONE
-            importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
-        }
-        powerControl.addView(powerProgress, FrameLayout.LayoutParams(dp(42), dp(42), Gravity.CENTER))
+        powerControl.addView(powerIcon, FrameLayout.LayoutParams(dp(76), dp(76), Gravity.CENTER))
         MobileFeedback.apply(powerControl, circle = true)
         val trafficSummary = LinearLayout(context).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
             setPadding(dp(10), dp(7), dp(10), dp(7))
-            background = roundedOutline(16)
+
             contentDescription = "Текущая скорость и трафик за сессию"
         }
         fun trafficMetric(title: String, accent: Int, assign: (TextView) -> Unit): View {
@@ -201,42 +197,44 @@ class MobileDashboardFragment : ToolbarFragment() {
                 orientation = LinearLayout.VERTICAL
                 gravity = Gravity.CENTER
                 addView(TextView(context).apply {
-                    text = title; textSize = 8f; letterSpacing = .04f; gravity = Gravity.CENTER
+                    text = title; textSize = 16f; letterSpacing = .01f; gravity = Gravity.CENTER
                     setTextColor(accent); setTypeface(typeface, Typeface.BOLD); maxLines = 1
                 })
                 TextView(context).also { value ->
-                    value.textSize = 9f; value.gravity = Gravity.CENTER; value.maxLines = 1
+                    value.textSize = 15f; value.gravity = Gravity.CENTER; value.maxLines = 1
                     value.ellipsize = android.text.TextUtils.TruncateAt.END
                     value.setTextColor(MobilePalette.text); value.setTypeface(Typeface.DEFAULT, Typeface.BOLD)
                     value.setPadding(0, dp(3), 0, 0)
                     assign(value)
-                    addView(value, LinearLayout.LayoutParams(-1, -2))
+                    androidx.core.widget.TextViewCompat.setAutoSizeTextTypeUniformWithConfiguration(value, 10, 23, 1, android.util.TypedValue.COMPLEX_UNIT_SP)
+                    addView(value, LinearLayout.LayoutParams(-1, dp(32)))
                 }
             }
         }
-        trafficSummary.addView(trafficMetric("СКОРОСТЬ", green) { trafficText = it },
-            LinearLayout.LayoutParams(0, -1, 1f))
-        trafficSummary.addView(View(context).apply {
-            setBackgroundColor(if (MobilePalette.light) Color.argb(45, 50, 70, 90) else Color.argb(90, 150, 180, 210))
-        }, LinearLayout.LayoutParams(dp(1), dp(32)))
-        trafficSummary.addView(trafficMetric("ЗА СЕССИЮ", MobilePalette.accent(context)) { sessionTrafficText = it },
-            LinearLayout.LayoutParams(0, -1, 1f))
-        connectCard.addView(powerControl, LinearLayout.LayoutParams(dp(104), dp(104)).apply {
-            topMargin = dp(8); bottomMargin = dp(8)
-        })
+        fun metric(title: String, tint: Int, assign: (TextView) -> Unit) {
+            if (trafficSummary.childCount > 0) trafficSummary.addView(View(context).apply {
+                setBackgroundColor(lineColor)
+            }, LinearLayout.LayoutParams(dp(1),dp(32)))
+            trafficSummary.addView(trafficMetric(title,tint,assign),LinearLayout.LayoutParams(0,-2,1f))
+        }
+        metric("↓ Приём", if (MobilePalette.light) green else PowerOrbit.Mode.WDTT.color) { trafficText = it }
+        metric("↑ Отдача", if (MobilePalette.light) 0xff6945ab.toInt() else PowerOrbit.Mode.MRTT.color) { upload = it }
+        metric("За сеанс", MobilePalette.muted) { sessionTrafficText = it }
+        val size = dp((resources.configuration.screenHeightDp * .333f).toInt().coerceIn(164, minOf(310, resources.configuration.screenWidthDp.coerceAtLeast(192) - 28)))
+        connectCard.addView(powerControl,LinearLayout.LayoutParams(size,size))
         powerCaption = TextView(context).apply {
-            text = "Нажмите, чтобы подключиться"; textSize = 16f; gravity = Gravity.CENTER
+            setPadding(0,dp(3),0,0)
+            text = "VPN отключён"; textSize = 37f; gravity = Gravity.CENTER
             setTextColor(MobilePalette.text); setTypeface(typeface, Typeface.BOLD)
         }
         connectCard.addView(powerCaption)
         elapsed = TextView(context).apply {
-            text = ""; textSize = 12f; gravity = Gravity.CENTER; setTextColor(MobilePalette.muted)
+            text = ""; textSize = 20f; gravity = Gravity.CENTER; setTextColor(MobilePalette.muted)
             setPadding(0, dp(4), 0, 0)
         }
         connectCard.addView(elapsed)
         column.addView(connectCard, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(8) })
-        column.addView(trafficSummary, LinearLayout.LayoutParams(-1, dp(58)).apply { bottomMargin = dp(14) })
-
+        var accountCard: View? = null
         if (BuildConfig.BUILD_TYPE == "client") {
             val vkCard = LinearLayout(context).apply {
                 orientation = LinearLayout.HORIZONTAL
@@ -253,6 +251,7 @@ class MobileDashboardFragment : ToolbarFragment() {
                 MobileFeedback.apply(this)
             }
             vkCard.addView(ImageView(context).apply {
+                avatar = this
                 setImageResource(R.drawable.ic_mobile_vk)
                 imageTintList = android.content.res.ColorStateList.valueOf(MobilePalette.accent(context))
                 contentDescription = null
@@ -275,11 +274,11 @@ class MobileDashboardFragment : ToolbarFragment() {
                 setTypeface(typeface, Typeface.BOLD)
             }
             vkCard.addView(vkAccountAction)
-            column.addView(vkCard, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(12) })
+            accountCard = vkCard
         }
 
         val connection = LinearLayout(context).apply {
-            orientation = LinearLayout.VERTICAL; setPadding(dp(15), dp(14), dp(15), dp(13))
+            orientation = LinearLayout.VERTICAL; setPadding(dp(16), dp(19), dp(16), dp(18))
             background = connectionSurface()
             isClickable = true; isFocusable = true
             setOnClickListener {
@@ -289,49 +288,128 @@ class MobileDashboardFragment : ToolbarFragment() {
             }
         }
         val connectionTop = LinearLayout(context).apply { gravity = Gravity.CENTER_VERTICAL }
-        connectionTop.addView(TextView(context).apply {
-            text = "ПОДКЛЮЧЕНО ЧЕРЕЗ"; textSize = 10f; letterSpacing = .1f
-            setTextColor(MobilePalette.muted); setTypeface(typeface, Typeface.BOLD)
-        }, LinearLayout.LayoutParams(0, -2, 1f))
-        autoBadge = TextView(context).apply {
-            text = "АВТО · ВКЛЮЧЕНО"; textSize = 9f; letterSpacing = .02f
-            setTextColor(green); setPadding(dp(8), dp(5), dp(8), dp(5)); background = badgeSurface()
+        networkIcon = ImageView(context).apply {
+            background = GradientDrawable(GradientDrawable.Orientation.TL_BR,
+                intArrayOf(0xff00cfcf.toInt(),0xff007586.toInt())).apply { cornerRadius = dp(13).toFloat() }
+            setPadding(dp(9),dp(9),dp(9),dp(9))
+            imageTintList = android.content.res.ColorStateList.valueOf(Color.WHITE)
         }
-        connectionTop.addView(autoBadge)
-        connection.addView(connectionTop)
+        connectionTop.addView(networkIcon,LinearLayout.LayoutParams(dp(46),dp(46)).apply { marginEnd = dp(12) })
+        val labels = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL }
+        network = TextView(context).apply {
+            textSize = 24f
+            setTypeface(typeface, Typeface.BOLD)
+            setTextColor(MobilePalette.text)
+        }
+        labels.addView(network)
         selectedServer = TextView(context).apply {
-            text = "Выберите сервер"; textSize = 17f; setTextColor(MobilePalette.text)
-            setTypeface(typeface, Typeface.BOLD); maxLines = 1; ellipsize = android.text.TextUtils.TruncateAt.END
-            setPadding(0, dp(7), 0, 0)
+            textSize = 18f
+            setTextColor(MobilePalette.muted)
+            maxLines = 1
+            ellipsize = android.text.TextUtils.TruncateAt.END
         }
-        connection.addView(selectedServer)
-        selectedMeta = TextView(context).apply {
-            text = "Список серверов и проверка связи"; textSize = 12f; setTextColor(MobilePalette.muted)
-            maxLines = 1; ellipsize = android.text.TextUtils.TruncateAt.END; setPadding(0, dp(3), 0, 0)
+        labels.addView(selectedServer)
+        connectionTop.addView(labels,LinearLayout.LayoutParams(0,-2,1f))
+        ping = TextView(context).apply {
+            textSize = 17f
+            setPadding(dp(5),0,0,0)
+            compoundDrawablePadding = dp(3)
+            setCompoundDrawablesWithIntrinsicBounds(R.drawable.ic_dashboard_bars,0,0,0)
         }
-        connection.addView(selectedMeta)
-        val divider = View(context).apply { setBackgroundColor(Color.argb(24, 255, 255, 255)) }
-        connection.addView(divider, LinearLayout.LayoutParams(-1, dp(1)).apply { topMargin = dp(12); bottomMargin = dp(9) })
-        val footer = LinearLayout(context).apply { gravity = Gravity.CENTER_VERTICAL }
+        connectionTop.addView(ping)
+        connectionTop.addView(TextView(context).apply {
+            text = "  ›"; textSize = 26f; setTextColor(MobilePalette.muted)
+        })
+        connection.addView(connectionTop)
         switchText = TextView(context).apply {
-            text = "Автопереключение ожидает запуск"; textSize = 11f; setTextColor(MobilePalette.muted)
-            maxLines = 1; ellipsize = android.text.TextUtils.TruncateAt.END
+            textSize = 14f
+            setTextColor(MobilePalette.muted)
+            setPadding(0,dp(5),0,0)
         }
-        footer.addView(switchText, LinearLayout.LayoutParams(0, -2, 1f))
-        footer.addView(TextView(context).apply {
-            text = "Диагностика"; textSize = 10f; setTextColor(MobilePalette.accent(context))
-            setTypeface(typeface, Typeface.BOLD); setPadding(dp(8), dp(6), dp(2), dp(6))
-            isClickable = true; isFocusable = true
-            setOnClickListener { showConnectionDiagnostics() }
-            contentDescription = "Открыть диагностику VPN"
-        })
-        footer.addView(TextView(context).apply {
-            text = "›"; textSize = 21f; gravity = Gravity.CENTER
-            setTextColor(MobilePalette.muted); minWidth = dp(24)
-        })
-        connection.addView(footer)
+        connection.addView(switchText)
+        chart = RateChart(context)
+        connection.addView(chart,LinearLayout.LayoutParams(-1,dp(14)))
+        connection.addView(View(context).apply { setBackgroundColor(lineColor) },LinearLayout.LayoutParams(-1,dp(1)))
+        trafficSummary.setPadding(0,dp(10),0,0)
+        connection.addView(trafficSummary)
         column.addView(connection, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(12) })
 
+        val quick = LinearLayout(context)
+        fun shortcut(title: String, detail: String, icon: Int, tint: Int, action: () -> Unit): TextView {
+            val card = LinearLayout(context).apply {
+                gravity = Gravity.CENTER_VERTICAL
+                setPadding(dp(11),dp(12),dp(7),dp(12))
+                background = roundedOutline(17)
+                setOnClickListener { action() }
+                MobileFeedback.apply(this)
+            }
+            card.addView(ImageView(context).apply {
+                setImageResource(icon)
+                imageTintList = android.content.res.ColorStateList.valueOf(tint)
+            },LinearLayout.LayoutParams(dp(27),dp(27)).apply { marginEnd = dp(7) })
+            val texts = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL }
+            texts.addView(TextView(context).apply {
+                text = title
+                setTextColor(MobilePalette.text)
+                setTypeface(typeface,Typeface.BOLD)
+                maxLines = 1
+                androidx.core.widget.TextViewCompat.setAutoSizeTextTypeUniformWithConfiguration(this, 10, 18, 1, android.util.TypedValue.COMPLEX_UNIT_SP)
+            }, LinearLayout.LayoutParams(-1,dp(24)))
+            val value = TextView(context).apply {
+                text = detail
+                setTextColor(MobilePalette.muted)
+                textSize = 16f
+                maxLines = 2
+            }
+            texts.addView(value)
+            card.addView(texts,LinearLayout.LayoutParams(0,-2,1f))
+            quick.addView(card,LinearLayout.LayoutParams(0,-1,1f).apply { if (quick.childCount > 0) marginStart = dp(10) })
+            return value
+        }
+        if (BuildConfig.BUILD_TYPE == "client") {
+            availableValue = shortcut("Серверы","Выбрать",R.drawable.ic_mobile_globe,green) {
+                (requireActivity() as MainActivity).selectPrimary(R.id.nav_mobile_servers)
+            }
+        } else {
+            routingValue = shortcut("Маршрутизация","По правилам",R.drawable.ic_mobile_route,PowerOrbit.Mode.MRTT.color) {
+                (requireActivity() as MainActivity).selectPrimary(R.id.nav_route)
+            }
+        }
+        shortcut("Диагностика","Проверить связь",R.drawable.ic_dashboard_pulse,MobilePalette.accent(context)) {
+            showConnectionDiagnostics()
+        }
+        quick.minimumHeight = dp(80)
+        column.addView(quick,LinearLayout.LayoutParams(-1,-2).apply { bottomMargin = dp(10) })
+        accountCard?.let { column.addView(it,LinearLayout.LayoutParams(-1,-2)) }
+        val more = FrameLayout(context).apply {
+            addView(ImageView(context).apply {
+            setImageResource(R.drawable.ic_mobile_chevron)
+            rotation = 90f
+            scaleType = ImageView.ScaleType.CENTER
+            imageTintList = android.content.res.ColorStateList.valueOf(MobilePalette.muted)
+            },FrameLayout.LayoutParams(dp(32),dp(32),Gravity.CENTER))
+            contentDescription = "Показать дополнительные настройки"
+            setOnClickListener { scroll.smoothScrollTo(0, column.height) }
+        }
+        column.addView(more,LinearLayout.LayoutParams(-1,dp(48)).apply { gravity = Gravity.CENTER_HORIZONTAL })
+        // Recalculate after layout so changing the gap cannot be swallowed by the current measure pass.
+        fun alignExtras() {
+            scroll.post {
+                if (!scroll.isAttachedToWindow) return@post
+                val nav = activity?.findViewById<View>(R.id.bottom_navigation) ?: return@post
+                val xy = IntArray(2)
+                nav.getLocationInWindow(xy)
+                val navTop = xy[1]
+                scroll.getLocationInWindow(xy)
+                val bottom = minOf(navTop - xy[1],scroll.height) - scroll.paddingTop
+                val space = (bottom - more.top).coerceIn(dp(48),dp(160))
+                if (more.layoutParams.height != space) more.layoutParams = LinearLayout.LayoutParams(-1,space).apply {
+                    gravity = Gravity.CENTER_HORIZONTAL
+                }
+            }
+        }
+        scroll.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ -> alignExtras() }
+        more.addOnLayoutChangeListener { _, _, top, _, _, _, oldTop, _, _ -> if (oldTop != top) alignExtras() }
         if (BuildConfig.BUILD_TYPE != "client") {
             emergencyRouteButton = TextView(context).apply {
                 gravity = Gravity.CENTER
@@ -348,21 +426,8 @@ class MobileDashboardFragment : ToolbarFragment() {
                 }
                 MobileFeedback.apply(this)
             }
-            column.addView(emergencyRouteButton, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(12) })
+            column.addView(emergencyRouteButton, LinearLayout.LayoutParams(-1, -2))
             updateEmergencyRouteButton()
-        }
-
-        if (BuildConfig.BUILD_TYPE != "client") {
-            val quick = LinearLayout(context).apply { orientation = LinearLayout.HORIZONTAL }
-            quick.addView(summaryCard("УЗЛОВ ДОСТУПНО", "—") { (requireActivity() as MainActivity).selectPrimary(R.id.nav_mobile_servers) }
-                .also { availableValue = it.tag as? TextView },
-                LinearLayout.LayoutParams(0, dp(72), 1f).apply { marginEnd = dp(5) })
-            quick.addView(summaryCard("МАРШРУТИЗАЦИЯ", "Настроить") {
-                (requireActivity() as MainActivity).selectPrimary(R.id.nav_route)
-            }.also { routingValue = it.tag as? TextView },
-                LinearLayout.LayoutParams(0, dp(72), 1f).apply { marginStart = dp(5) })
-            column.addView(quick)
-
         }
 
         val compactSettings = LinearLayout(context).apply { orientation = LinearLayout.HORIZONTAL }
@@ -401,13 +466,14 @@ class MobileDashboardFragment : ToolbarFragment() {
     override fun onViewCreated(view: View, state: Bundle?) {
         super.onViewCreated(view, state)
         viewLifecycleOwner.lifecycleScope.launch {
-            while (true) { updateConnection(); delay(700) }
+            viewLifecycleOwner.repeatOnLifecycle(Lifecycle.State.STARTED) {
+                while (true) { updateConnection(); delay(900) }
+            }
         }
         viewLifecycleOwner.lifecycleScope.launch {
             AutoSelectorClient.status.collect { lastStatus = it; updateSelector(it) }
         }
         loadProfileCount()
-        refreshVkAccountCard()
     }
 
     override fun onResume() {
@@ -417,39 +483,27 @@ class MobileDashboardFragment : ToolbarFragment() {
     private fun updateConnection() {
         val state = DataStore.serviceState
         val connected = state.connected
-        val transitioning = state == BaseService.State.Connecting || state == BaseService.State.Stopping
-        statePill?.text = when (state) {
-            BaseService.State.Connected -> "ПОДКЛЮЧЕНО"
-            BaseService.State.Connecting -> if (DataStore.waitingForPhysicalNetwork) "ОЖИДАНИЕ СЕТИ" else "ПОДКЛЮЧЕНИЕ"
-            BaseService.State.Stopping -> "ОТКЛЮЧЕНИЕ"
-            else -> "ЗАЩИТА ВЫКЛЮЧЕНА"
+        updateProfile(connected)
+        val available = UpdateAvailability.isAvailable() || UpdateManager.state.value is UpdateManager.State.Available
+        updateDot?.visibility = if (available) View.VISIBLE else View.GONE
+        (updateDot?.parent as? View)?.contentDescription = if (available) "Ещё · доступно обновление" else "Ещё и настройки"
+        val cm = requireContext().getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
+        val caps = cm.getNetworkCapabilities(cm.activeNetwork)
+        val kind = when {
+            DataStore.waitingForPhysicalNetwork || caps == null -> "Нет сети"
+            caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) -> "Wi-Fi"
+            caps.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR) -> "Мобильная сеть"
+            caps.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET) -> "Ethernet"
+            else -> "Сеть"
         }
-        val color = when (state) {
-            BaseService.State.Connected -> green
-            BaseService.State.Connecting, BaseService.State.Stopping -> Color.rgb(255, 201, 120)
-            else -> MobilePalette.muted
+        if (network?.text != kind) {
+            network?.text = kind
+            networkIcon?.setImageResource(if (kind == "Мобильная сеть") R.drawable.ic_dashboard_bars else R.drawable.ic_mobile_globe)
+            if (kind != "Нет сети") {
+                if (priorNetwork.isNotEmpty() && priorNetwork != kind && DataStore.serviceState.started) networkChangeAt = SystemClock.elapsedRealtime()
+                priorNetwork = kind
+            }
         }
-        statePill?.setTextColor(color)
-        (statePill?.parent as? View)?.background = statusPill(connected, transitioning)
-        stateDot?.background = rounded(color, 8)
-        powerCaption?.text = when (state) {
-            BaseService.State.Connected -> "Защита включена"
-            BaseService.State.Connecting -> if (DataStore.waitingForPhysicalNetwork) "Ожидание сети…" else "Подключение…"
-            BaseService.State.Stopping -> "Отключение…"
-            else -> "Нажмите, чтобы подключиться"
-        }
-        elapsed?.text = if (connected && DataStore.mobileConnectedAt > 0) {
-            "Защита включена · ${formatElapsed((SystemClock.elapsedRealtime() - DataStore.mobileConnectedAt).coerceAtLeast(0) / 1000)}"
-        } else ""
-        powerIcon?.imageTintList = android.content.res.ColorStateList.valueOf(if (connected) green else if (transitioning) Color.rgb(255, 201, 120) else MobilePalette.muted)
-        powerProgress?.visibility = if (transitioning) View.VISIBLE else View.GONE
-        powerIcon?.visibility = if (transitioning) View.INVISIBLE else View.VISIBLE
-        if (renderedPowerState != state) {
-            renderedPowerState = state
-            powerFrame?.let { it.background = powerRing(state); MobileFeedback.apply(it, circle = true) }
-            if (connected) startPowerPulse() else stopPowerPulse()
-        }
-        updateRelayAnimationProfile(connected)
         powerFrame?.contentDescription = when (state) {
             BaseService.State.Connected -> "Отключить VPN"
             BaseService.State.Connecting -> "Подключение VPN"
@@ -467,11 +521,11 @@ class MobileDashboardFragment : ToolbarFragment() {
         val target = trafficText ?: return
         val snapshot = latestTraffic
         val connected = DataStore.serviceState.connected
-        target.text = "↑ ${formatRate(if (connected) snapshot.txRate else 0)}   ↓ ${formatRate(if (connected) snapshot.rxRate else 0)}"
-        target.alpha = if (connected) 1f else .62f
-        sessionTrafficText?.text = if (connected) {
-            "↑ ${Formatter.formatFileSize(requireContext(), snapshot.txTotal)}   ↓ ${Formatter.formatFileSize(requireContext(), snapshot.rxTotal)}"
-        } else "↑ —   ↓ —"
+        target.text = formatRate(if (connected) snapshot.rxRate else 0)
+        upload?.text = formatRate(if (connected) snapshot.txRate else 0)
+        sessionTrafficText?.text = if (connected) Formatter.formatShortFileSize(requireContext(),snapshot.txTotal + snapshot.rxTotal) else "—"
+        chart?.visibility = if (connected) View.VISIBLE else View.INVISIBLE
+        chart?.sample(if (connected) snapshot.rxRate + snapshot.txRate else null)
     }
 
     /** Extra transport and selector context for debug builds, inspired by community connection-detail screens. */
@@ -493,6 +547,7 @@ class MobileDashboardFragment : ToolbarFragment() {
             else -> "Отключено"
         }
         val selected = selector.selectedName.takeIf { selector.active && it.isNotBlank() }
+            ?: manualServerName.takeIf { active && !selector.active && it.isNotBlank() }
             ?: selectedServer?.text?.toString()?.takeIf { active && it.isNotBlank() }
             ?: "—"
         val selectorInfo = if (selector.active) {
@@ -529,6 +584,9 @@ class MobileDashboardFragment : ToolbarFragment() {
                 android.widget.Toast.makeText(host, "Проверяем соединение…", android.widget.Toast.LENGTH_SHORT).show()
                 viewLifecycleOwner.lifecycleScope.launch {
                     val result = withContext(Dispatchers.IO) { runCatching { host.urlTest() } }
+                    if (!selector.active && DataStore.serviceState.connected && relayProfileId == profileId) {
+                        savedLatency = result.getOrNull()?.toInt()?.coerceAtLeast(0) ?: 0
+                    }
                     MobileAlertDialogBuilder(host).setTitle("Проверка соединения")
                         .setMessage(result.fold({ if (it > 0) "Ответ получен за $it мс" else "Соединение установлено" },
                             { error ->
@@ -563,63 +621,24 @@ class MobileDashboardFragment : ToolbarFragment() {
         }
     }
 
-    private fun startPowerPulse() {
-        val aura = powerAura ?: return
-        aura.visibility = View.VISIBLE
-        powerPulse?.cancel()
-        val relay = relayTransportActive
-        aura.background = GradientDrawable().apply {
-            shape = GradientDrawable.OVAL
-            setColor(if (relay) Color.rgb(9, 112, 124) else if (MobilePalette.light) Color.rgb(216, 248, 231) else Color.rgb(20, 91, 67))
-            setStroke(dp(1), if (relay) Color.rgb(63, 224, 232) else green)
-        }
-        aura.alpha = if (relay) .16f else .22f
-        aura.scaleX = if (relay) .84f else .92f; aura.scaleY = if (relay) .84f else .92f
-        if (relay) powerIcon?.imageTintList = android.content.res.ColorStateList.valueOf(Color.rgb(81, 231, 236))
-        powerPulse = ObjectAnimator.ofPropertyValuesHolder(
-            aura,
-            android.animation.PropertyValuesHolder.ofFloat(View.ALPHA, if (relay) .16f else .22f, if (relay) .92f else .78f),
-            android.animation.PropertyValuesHolder.ofFloat(View.SCALE_X, if (relay) .84f else .92f, if (relay) 1.18f else 1.08f),
-            android.animation.PropertyValuesHolder.ofFloat(View.SCALE_Y, if (relay) .84f else .92f, if (relay) 1.18f else 1.08f),
-        ).apply {
-            // Relay tunnels use a distinct, faster cyan pulse; ordinary VPN keeps the calm green breathing ring.
-            duration = if (relay) 760 else 1900
-            repeatCount = ObjectAnimator.INFINITE
-            repeatMode = ObjectAnimator.REVERSE
-            start()
-        }
-    }
-
-    private fun stopPowerPulse() {
-        powerPulse?.cancel(); powerPulse = null
-        powerAura?.apply { alpha = 0f; scaleX = 1f; scaleY = 1f; visibility = View.GONE }
-        powerIcon?.imageTintList = android.content.res.ColorStateList.valueOf(MobilePalette.accent(requireContext()))
-    }
-
-    private fun updateRelayAnimationProfile(connected: Boolean) {
-        if (!connected) {
-            relayProfileId = Long.MIN_VALUE
-            if (relayTransportActive) {
-                relayTransportActive = false
-                if (DataStore.serviceState.connected) startPowerPulse()
-            }
-            return
-        }
+    private fun updateProfile(connected: Boolean) {
         val status = AutoSelectorClient.status.value
-        val profileId = status.selectedId.takeIf { status.active && it > 0 } ?: DataStore.selectedProxy
-        if (profileId <= 0 || relayProfileId == profileId) return
-        relayProfileId = profileId
+        val id = when {
+            !connected -> -1L
+            status.active -> status.selectedId
+            else -> DataStore.selectedProxy
+        }
+        if (relayProfileId == id) return
+        relayProfileId = id
+        transport = ""
+        savedLatency = 0
+        if (id <= 0) return
         viewLifecycleOwner.lifecycleScope.launch {
-            val isRelay = withContext(Dispatchers.IO) {
-                runCatching {
-                    SagerDatabase.proxyDao.getById(profileId)?.displayType()?.contains("wdtt", ignoreCase = true) == true
-                }.getOrDefault(false)
-            }
-            if (!isAdded || relayProfileId != profileId) return@launch
-            if (relayTransportActive != isRelay) {
-                relayTransportActive = isRelay
-                if (DataStore.serviceState.connected) startPowerPulse()
-            }
+            val profile = withContext(Dispatchers.IO) { SagerDatabase.proxyDao.getById(id) }
+            if (relayProfileId != id || !isAdded) return@launch
+            transport = profile?.displayType().orEmpty()
+            savedLatency = profile?.latency ?: 0
+            updateSelector(AutoSelectorClient.status.value)
         }
     }
 
@@ -629,6 +648,18 @@ class MobileDashboardFragment : ToolbarFragment() {
             val info = withContext(Dispatchers.IO) { runCatching { VkRelayAccount.uiInfo() }.getOrNull() } ?: return@launch
             if (!isAdded) return@launch
             vkAccountReadyForSettings = info.linked && info.autoJsTokenReady && !info.needsRelink
+            avatar?.apply {
+                setImageResource(R.drawable.ic_mobile_vk)
+                imageTintList = android.content.res.ColorStateList.valueOf(MobilePalette.accent(context))
+            }
+            if (info.linked) launch {
+                val bitmap = withContext(Dispatchers.IO) { VkRelayPreferences.loadAvatar() }
+                val current = withContext(Dispatchers.IO) { VkRelayAccount.uiInfo() }
+                if (bitmap != null && isAdded && current == info) avatar?.apply {
+                    imageTintList = null
+                    setImageDrawable(androidx.core.graphics.drawable.RoundedBitmapDrawableFactory.create(resources,bitmap).apply { isCircular = true })
+                }
+            }
             vkAccountTitle?.text = when {
                 info.linked && info.autoJsTokenReady && !info.needsRelink -> "VK подключён · ${info.displayName}"
                 info.linked -> "Подтвердить вход VK"
@@ -657,56 +688,102 @@ class MobileDashboardFragment : ToolbarFragment() {
     }
 
     private fun updateSelector(value: AutoSelectorStatus) {
-        if (DataStore.serviceState.connected) {
-            val unavailable = value.active && value.membersTotal > 0 &&
-                value.membersProbed >= value.membersTotal && value.membersAlive == 0
-            val waiting = value.active && (value.suspended || value.membersQualified == 0)
-            val tint = when {
-                unavailable -> Color.rgb(255,91,95)
-                waiting -> Color.rgb(255,185,65)
-                relayTransportActive -> Color.rgb(81,231,236)
-                else -> green
-            }
-            powerIcon?.imageTintList = android.content.res.ColorStateList.valueOf(tint)
-            stateDot?.background = rounded(tint, 8)
-            powerCaption?.text = when {
-                value.suspended -> "Ожидание сети"
-                unavailable -> "Нет доступных узлов"
-                waiting -> "Проверяем узлы…"
-                else -> "VPN подключён · удерживайте для паузы"
-            }
-        }
-        val connected = DataStore.serviceState.connected
+        val state = DataStore.serviceState
+        val connected = state.connected
         val auto = connected && value.active
-        autoBadge?.text = if (auto) "АВТО · ВКЛЮЧЕНО" else if (connected) "РУЧНОЙ РЕЖИМ" else "ОЖИДАНИЕ"
-        autoBadge?.setTextColor(if (auto) green else MobilePalette.muted)
-        autoBadge?.background = badgeSurface(auto)
+        val missing = auto && value.membersTotal > 0 && value.membersProbed >= value.membersTotal && value.membersAlive == 0
+        val recovering = (state == BaseService.State.Connecting && DataStore.waitingForPhysicalNetwork) || (auto && value.suspended)
+        val waiting = auto && value.membersQualified == 0
+        val mode = when {
+            recovering -> PowerOrbit.Mode.RECOVER
+            missing -> PowerOrbit.Mode.FAILED
+            waiting || state == BaseService.State.Connecting -> PowerOrbit.Mode.START
+            !connected -> PowerOrbit.Mode.OFF
+            transport.contains("mrtt",true) -> PowerOrbit.Mode.MRTT
+            transport.contains("wdtt",true) -> PowerOrbit.Mode.WDTT
+            else -> PowerOrbit.Mode.ON
+        }
+        orbit?.mode = mode
+        powerIcon?.imageTintList = android.content.res.ColorStateList.valueOf(if (mode == PowerOrbit.Mode.OFF) 0xffc7daee.toInt() else Color.WHITE)
+        powerCaption?.text = when {
+            recovering -> "Ожидание сети"
+            missing -> "Нет доступных узлов"
+            waiting -> "Проверяем узлы…"
+            connected -> "VPN подключён"
+            state == BaseService.State.Connecting -> "Подключение…"
+            state == BaseService.State.Stopping -> "Отключение…"
+            else -> "VPN отключён"
+        }
+        val now = SystemClock.elapsedRealtime()
+        val duration = formatElapsed((now - DataStore.mobileConnectedAt).coerceAtLeast(0) / 1000)
+        elapsed?.text = when {
+            recovering -> "Восстанавливаем соединение"
+            connected -> "●  " + transport.ifBlank { "VPN" } + if (DataStore.mobileConnectedAt > 0) "  ·  $duration" else ""
+            state.started -> "Подождите…"
+            else -> "Нажмите, чтобы подключиться"
+        }
+        elapsed?.setTextColor(if (MobilePalette.light || !connected) MobilePalette.muted else mode.color)
+        val ms = when {
+            !connected || recovering || waiting || missing -> 0
+            auto -> value.selectedAverageMs
+            else -> savedLatency
+        }
+        ping?.text = if (ms > 0) "$ms мс" else ""
+        ping?.contentDescription = if (ms <= 0) null else if (auto) "Средний пинг $ms мс" else "Последняя проверка $ms мс"
+        ping?.setTextColor(when {
+            ms <= 100 -> green
+            ms <= 300 -> if (MobilePalette.light) 0xff905200.toInt() else 0xffffce59.toInt()
+            else -> PowerOrbit.Mode.FAILED.color
+        })
+        if (!connected || auto) profileRefreshKey = Long.MIN_VALUE
+        ping?.apply {
+            visibility = if (ms > 0) View.VISIBLE else View.GONE
+            androidx.core.widget.TextViewCompat.setCompoundDrawableTintList(this, android.content.res.ColorStateList.valueOf(currentTextColor))
+        }
+        switchText?.visibility = if (connected && (recovering || networkChangeAt > 0 && now - networkChangeAt < 15000 ||
+            auto && value.lastSwitchMs > 0 && value.lastSwitchReason !in listOf("initial","best available",""))) View.VISIBLE else View.GONE
         if (auto) {
             selectedServer?.text = value.selectedName.ifBlank { "Выбор сервера…" }
-            selectedMeta?.text = value.selectorName.ifBlank { "Автоматический выбор · ${value.membersAlive}/${value.membersTotal} доступно" }
+            val reason = when (value.lastSwitchReason.lowercase()) {
+                "failover succeeded" -> "Резерв после сбоя"
+                "initial" -> "Автовыбор"
+                "best available" -> "Лучший доступный узел"
+                "fallback: no qualified member" -> "Нет проверенных узлов"
+                else -> if (value.lastSwitchMs > 0) "Смена узла · " + AutoSelectorTexts.ago(requireContext(), value.lastSwitchMs) else "Автовыбор"
+            }
             switchText?.text = when {
                 value.suspended -> "Ожидание сети"
-                value.lastSwitchMs > 0 -> "Последнее переключение · ${AutoSelectorTexts.ago(requireContext(), value.lastSwitchMs)}"
-                else -> "При сбое выберем другой доступный узел"
+                networkChangeAt > 0 && now - networkChangeAt < 15000 -> "Смена сети · ${network?.text}"
+                else -> "$reason · доступно ${value.membersAlive} из ${value.membersTotal}"
             }
             if (value.membersTotal > 0) availableValue?.text = "${value.membersAlive} из ${value.membersTotal}"
         } else if (connected) {
-            switchText?.text = "Автопереключение выключено"
+            switchText?.text = when {
+                networkChangeAt > 0 && now - networkChangeAt < 15000 -> "Смена сети · ${network?.text}"
+                mode == PowerOrbit.Mode.WDTT && network?.text == "Мобильная сеть" -> "В приоритете WDTT"
+                else -> "Удерживайте кнопку для паузы"
+            }
             val key = DataStore.selectedProxy
             if (profileRefreshKey != key) {
                 profileRefreshKey = key
+                manualServerName = ""
+                selectedServer?.text = "Текущий профиль"
                 viewLifecycleOwner.lifecycleScope.launch {
                     val profile = withContext(Dispatchers.IO) { SagerDatabase.proxyDao.getById(key) }
-                    if (DataStore.selectedProxy == key && !AutoSelectorClient.status.value.active) {
-                        selectedServer?.text = profile?.displayName() ?: "Текущий профиль"
-                        selectedMeta?.text = profile?.displayType() ?: "Подключение активно"
+                    if (profileRefreshKey == key && DataStore.serviceState.connected &&
+                        DataStore.selectedProxy == key && !AutoSelectorClient.status.value.active
+                    ) {
+                        manualServerName = profile?.displayName() ?: "Текущий профиль"
+                        selectedServer?.text = manualServerName
                     }
                 }
+            } else if (manualServerName.isNotBlank()) {
+                selectedServer?.text = if (mode == PowerOrbit.Mode.WDTT && network?.text == "Мобильная сеть")
+                    "WDTT Plus в приоритете" else manualServerName
             }
         } else {
-            selectedServer?.text = "VPN не подключён"
-            selectedMeta?.text = "После подключения здесь появится активный сервер"
-            switchText?.text = "Автоматический выбор будет показан здесь"
+            selectedServer?.text = "Выбрать сервер"
+            switchText?.text = "Список профилей и проверка связи"
         }
     }
 
@@ -771,7 +848,7 @@ class MobileDashboardFragment : ToolbarFragment() {
         val hours = seconds / 3600
         val minutes = seconds / 60 % 60
         val remainder = seconds % 60
-        return if (hours > 0) "%02d:%02d:%02d".format(hours, minutes, remainder) else "%02d:%02d".format(minutes, remainder)
+        return "%02d:%02d:%02d".format(hours, minutes, remainder)
     }
 
     private fun summaryCard(title: String, initial: String, callback: () -> Unit) = LinearLayout(requireContext()).apply {
@@ -794,7 +871,7 @@ class MobileDashboardFragment : ToolbarFragment() {
         setColor(color); cornerRadius = dp(radius).toFloat()
     }
     private fun roundedOutline(radius: Int = 15) = GradientDrawable().apply {
-        setColor(if (MobilePalette.light) MobilePalette.surface else Color.rgb(12, 34, 64))
+        setColor(if (MobilePalette.light) MobilePalette.surface else Color.rgb(10, 30, 55))
         cornerRadius = dp(radius).toFloat(); setStroke(dp(1), lineColor)
     }
     private fun summaryTintSurface(tint: Int, darkFill: Int, lightFill: Int) = GradientDrawable().apply {
@@ -802,54 +879,20 @@ class MobileDashboardFragment : ToolbarFragment() {
         cornerRadius = dp(17).toFloat()
         setStroke(dp(1), Color.argb(150, Color.red(tint), Color.green(tint), Color.blue(tint)))
     }
-    private fun connectSurface() = GradientDrawable(GradientDrawable.Orientation.TL_BR,
-        if (MobilePalette.light) intArrayOf(MobilePalette.surface, MobilePalette.surface)
-        else intArrayOf(Color.rgb(16, 45, 82), Color.rgb(10, 32, 64))).apply {
-        cornerRadius = dp(26).toFloat(); setStroke(dp(1), lineColor)
-    }
-    private fun powerRing(state: BaseService.State) = GradientDrawable().apply {
-        shape = GradientDrawable.OVAL
-        val connected = state == BaseService.State.Connected
-        val transitioning = state == BaseService.State.Connecting || state == BaseService.State.Stopping
-        setColor(when {
-            connected -> if (MobilePalette.light) Color.rgb(224, 248, 235) else Color.rgb(13, 62, 49)
-            transitioning -> if (MobilePalette.light) Color.rgb(255, 246, 225) else Color.rgb(77, 54, 27)
-            else -> if (MobilePalette.light) Color.rgb(232, 239, 244) else Color.rgb(25, 43, 62)
-        })
-        val stroke = when {
-            connected -> green
-            transitioning -> Color.rgb(255, 201, 120)
-            else -> if (MobilePalette.light) Color.rgb(149, 169, 184) else Color.rgb(78, 105, 132)
-        }
-        setStroke(dp(if (connected || transitioning) 2 else 1), stroke)
-    }
     private fun connectionSurface() = GradientDrawable(GradientDrawable.Orientation.TL_BR,
         if (MobilePalette.light) intArrayOf(Color.rgb(237, 248, 245), Color.rgb(230, 243, 241))
-        else intArrayOf(Color.rgb(16, 47, 71), Color.rgb(13, 40, 66))).apply {
-        cornerRadius = dp(21).toFloat(); setStroke(dp(1), if (MobilePalette.light) Color.rgb(133, 197, 173) else Color.rgb(42, 98, 71))
+        else intArrayOf(Color.rgb(16, 49, 80), Color.rgb(5, 23, 45))).apply {
+        cornerRadius = dp(21).toFloat(); setStroke(dp(1), if (MobilePalette.light) Color.rgb(133, 197, 173) else Color.rgb(48, 101, 144))
     }
-    private fun badgeSurface(enabled: Boolean = true) = GradientDrawable().apply {
-        setColor(if (enabled) if (MobilePalette.light) Color.rgb(221, 242, 233) else Color.rgb(18, 58, 51) else if (MobilePalette.light) Color.rgb(232, 236, 239) else Color.rgb(32, 48, 67))
-        cornerRadius = dp(99).toFloat(); setStroke(dp(1), if (enabled) if (MobilePalette.light) Color.rgb(139, 202, 175) else Color.rgb(43, 116, 88) else lineColor)
-    }
-    private fun statusPill(enabled: Boolean, transitioning: Boolean = false) = GradientDrawable().apply {
-        val tint = when {
-            transitioning -> Color.rgb(255, 201, 120)
-            enabled -> green
-            else -> lineColor
-        }
-        setColor(when {
-            transitioning -> if (MobilePalette.light) Color.rgb(255, 246, 225) else Color.rgb(77, 54, 27)
-            enabled -> if (MobilePalette.light) Color.rgb(223, 243, 235) else Color.rgb(11, 55, 46)
-            else -> if (MobilePalette.light) Color.rgb(232, 236, 239) else Color.rgb(24, 43, 66)
-        })
-        cornerRadius = dp(99).toFloat(); setStroke(dp(1), tint)
-    }
-
     override fun onDestroyView() {
-        stopPowerPulse()
-        renderedPowerState = null
-        powerFrame = null; powerIcon = null; powerProgress = null; powerCaption = null
+        profileRefreshKey = Long.MIN_VALUE
+        relayProfileId = Long.MIN_VALUE
+        orbit = null; chart = null; avatar = null; network = null; ping = null; updateDot = null
+        powerFrame = null; powerIcon = null; powerCaption = null
+        trafficText = null; sessionTrafficText = null; upload = null; elapsed = null
+        selectedServer = null; networkIcon = null; switchText = null
+        availableValue = null; routingValue = null; appRoutingValue = null; appRoutingCard = null
+        emergencyRouteButton = null; russianServicesValue = null
         vkAccountTitle = null; vkAccountSummary = null; vkAccountAction = null
         vkAccountReadyForSettings = false
         super.onDestroyView()

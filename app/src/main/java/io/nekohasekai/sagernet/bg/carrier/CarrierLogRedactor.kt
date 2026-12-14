@@ -12,7 +12,7 @@ internal class CarrierLogRedactor(config: String, credentials: CarrierBridgeCred
     private fun collect(value: Any?, secret: Boolean = false) {
         when (value) {
             is JSONObject -> value.keys().forEach { key ->
-                collect(value.opt(key), secret || Regex("(?i)pass|secret|token|cookie|key|hash|seed|user|login").containsMatchIn(key))
+                collect(value.opt(key), secret || Regex("(?i)pass|secret|token|cookie|key|hash|seed|user|login|grant|binding|server_access|^dk$|^pin$").containsMatchIn(key))
             }
             is JSONArray -> (0 until value.length()).forEach { collect(value.opt(it), secret) }
             is String -> if (secret && value.isNotEmpty()) secrets.add(value)

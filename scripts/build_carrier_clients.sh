@@ -26,6 +26,7 @@ case "$ABI" in
   x86_64) GOARCH=amd64; CLANG=x86_64-linux-android; RUST=x86_64-linux-android ;;
   *) exit 2 ;;
 esac
+bash "$ROOT/scripts/build_mrtt.sh" "$ABI"
 export GOARCH GOOS=android CGO_ENABLED=1
 export CC="$ANDROID_NDK_HOME/toolchains/llvm/prebuilt/linux-x86_64/bin/${CLANG}24-clang"
 test -x "$CC"
@@ -112,6 +113,7 @@ cp "$CARGO_TARGET_DIR/$RUST/release/slipstream-client" "$OUT/libslipstream.so"
 cp "$SOURCE/slipstream/LICENSE" "$OUT/Slipstream-LICENSE"
 printf 'qThrone %s\nolcRTC %s\nOpenFlux %s\nVayDNS %s\nMasterDnsVPN %s\nXray-core-fedarisha %s\nslipstream-rust %s\nWDTT-Plus %s\nAndroid ABI %s\n' \
   "$REF" "$OLC" "$FLUX" "$VAYDNS" "$MASTERDNS" "$FEDARISHA" "$SLIPSTREAM" "$WDTTPLUS" "$ABI" > "$OUT/SOURCES.txt"
+cat "$OUT/MRTT-SOURCES.txt" >> "$OUT/SOURCES.txt"
 (cd "$OUT"; sha256sum *.so > SHA256SUMS)
 for binary in "$OUT/"*.so; do
   test -s "$binary"
