@@ -67,6 +67,12 @@ object AutoSelectorProfiles {
         }
     }
 
+    fun rerankFromCache(id: Long) {
+        val selector = load(id) ?: return
+        AutoSelectorPlanner(SettingsMapper.selectorStore()).rerank(id, selector)
+        save(id, selector)
+    }
+
     /** profile_start (mainwindow_profile_lifecycle.cpp:206-221): the plan succeeds and wants measurements first. */
     fun needsRanking(id: Long): Boolean {
         val selector = load(id) ?: return false

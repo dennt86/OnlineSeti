@@ -19,11 +19,15 @@ import okhttp3.TlsVersion
 import okio.Buffer
 import java.io.IOException
 import java.net.Authenticator
+import java.net.ConnectException
 import java.net.InetSocketAddress
+import java.net.NoRouteToHostException
 import java.net.PasswordAuthentication
 import java.net.Proxy
 import java.net.ServerSocket
 import java.net.Socket
+import java.net.SocketTimeoutException
+import java.net.UnknownHostException
 import java.security.SecureRandom
 import java.security.cert.X509Certificate
 import java.util.concurrent.TimeUnit
@@ -109,7 +113,12 @@ class HttpGetOptions(
 )
 
 /** HTTPResponse: [error] is empty on success; [data] also holds the body of an HTTP error status. */
-class HttpGetResponse(@JvmField val data: ByteArray, private val headers: Headers?, @JvmField val error: String) {
+class HttpGetResponse(
+    @JvmField val data: ByteArray,
+    private val headers: Headers?,
+    @JvmField val error: String,
+    val networkUnavailable: Boolean = false,
+) {
     val ok: Boolean get() = error.isEmpty()
 
     /** GetHeader: case-insensitive, "" when absent. */
@@ -127,7 +136,12 @@ internal fun headersForRedirect(initial: okhttp3.HttpUrl, target: okhttp3.HttpUr
         .removeAll("x-device-os")
         .removeAll("x-ver-os")
         .removeAll("x-device-model")
+        .removeAll("X-OnlineSeti-Subscription")
         .build()
+
+internal fun isNetworkUnavailableBeforeResponse(error: Exception, receivedResponse: Boolean): Boolean =
+    !receivedResponse && (error is ConnectException || error is NoRouteToHostException ||
+        error is SocketTimeoutException || error is UnknownHostException)
 
 /**
  * NetworkRequestHelper::HttpGet (HTTPRequestHelper.cpp:25-91): 10 s connect/inactivity timeouts, redirects followed
@@ -182,6 +196,7 @@ fun httpGet(url: String, options: HttpGetOptions = HttpGetOptions()): HttpGetRes
     for ((name, value) in options.headers) headers.addUnsafeNonAscii(name, value)
     val requestHeaders = headers.build()
 
+    var receivedResponse = false
     try {
         var target = url.toHttpUrl()
         val initialTarget = target
@@ -192,6 +207,7 @@ fun httpGet(url: String, options: HttpGetOptions = HttpGetOptions()): HttpGetRes
             val headersForTarget = headersForRedirect(initialTarget, target, requestHeaders)
             val request = Request.Builder().url(target).headers(headersForTarget).build()
             val response = client.newCall(request).execute()
+            receivedResponse = true
             if (response.isRedirect) {
                 val location = response.header("Location")?.let { target.resolve(it) }
                 if (location != null) {
@@ -220,7 +236,7 @@ fun httpGet(url: String, options: HttpGetOptions = HttpGetOptions()): HttpGetRes
             }
         }
     } catch (e: Exception) {
-        return HttpGetResponse(ByteArray(0), null, e.readableMessage)
+        return HttpGetResponse(ByteArray(0), null, e.readableMessage, isNetworkUnavailableBeforeResponse(e, receivedResponse))
     }
 }
 

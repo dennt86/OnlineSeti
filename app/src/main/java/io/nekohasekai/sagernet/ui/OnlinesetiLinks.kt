@@ -17,13 +17,15 @@ object OnlinesetiLinks {
         val params = outer.rawQuery?.split('&') ?: return null
         if (params.size != 1 || !params[0].startsWith("url=")) return null
         val value = java.net.URLDecoder.decode(params[0].substring(4), "UTF-8")
+        value.takeIf(::isSubscriptionUrl)
+    }.getOrNull()
+
+    fun isSubscriptionUrl(value: String): Boolean = runCatching {
         val uri = URI(value)
         val path = uri.rawPath ?: ""
         val supportedPath = Regex("/subscription/[A-Za-z0-9_-]{8,128}").matches(path) ||
             Regex("/bundle/[A-Za-z0-9_-]{32,64}").matches(path)
-        if (uri.scheme != "https" || uri.host !in hosts || uri.port != -1 ||
-            uri.rawUserInfo != null || uri.rawQuery != null || uri.rawFragment != null ||
-            !supportedPath) return null
-        value
-    }.getOrNull()
+        uri.scheme == "https" && uri.host in hosts && uri.port == -1 &&
+            uri.rawUserInfo == null && uri.rawQuery == null && uri.rawFragment == null && supportedPath
+    }.getOrDefault(false)
 }

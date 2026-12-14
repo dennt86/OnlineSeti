@@ -210,6 +210,20 @@ func (s *AutoSelector) refreshActiveSetLocked() {''')
 	if urgent || len(s.benchOrder) == 0 {
 		return batch
 	}''')
+    replace_once(selector, '\tcellularReserve map[string]bool\n',
+        '\tcellularReserve map[string]bool\n\tmobile mobileChoice\n')
+    replace_once(selector, '\t\ts.pinnedTag = options.Pinned\n',
+        '\t\ts.pinnedTag = options.Pinned\n\t\tif len(s.cellularReserve)>0 && !s.cellularReserve[options.Pinned] { s.mobile.primary = options.Pinned }\n')
+    replace_once(selector, '\ts.pinnedTag = tag\n', '\tif !s.mobile.manual { s.mobile.automatic = s.pinnedTag }; s.mobile.manual = true\n\ts.mobile.reset()\n\ts.pinnedTag = tag\n')
+    replace_once(selector, '\t\ts.pinnedTag = ""\n',
+        '\t\tif s.mobile.primary == "" { s.pinnedTag = "" } else if s.mobile.manual { s.pinnedTag = s.mobile.automatic }; s.mobile.manual=false; s.mobile.reset()\n')
+    replace_once(selector, '\ts.suspended = true\n', '\ts.mobile.reset()\n\ts.suspended = true\n')
+    replace_once(selector, '\ts.roundsCompleted++\n','\ts.compareMobileLocked(results, now)\n\ts.roundsCompleted++\n')
+    replace_once(selector, '\t\tdetour := s.selectedFor(N.NetworkTCP)\n\t\tif detour == nil {\n\t\t\tcontinue\n\t\t}\n\t\tvalue, err := s.probe(detour)',
+        '\t\tif batch := s.mobileBatch(time.Now()); len(batch)>0 {\n\t\t\tstarted := time.Now()\n\t\t\ts.commitRound(s.probeBatch(batch,true),started)\n\t\t\tcontinue\n\t\t}\n\t\tdetour := s.selectedFor(N.NetworkTCP)\n\t\tif detour == nil {\n\t\t\tcontinue\n\t\t}\n\t\tvalue, err := s.probe(detour)')
+    replace_once(selector, 's.setSelectedLocked(pinned, network, "pinned by user", now, true)',
+        'reason := "pinned by user"\n\t\t\tif s.mobile.primary != "" && !s.mobile.manual {reason = "mobile latency policy"}\n\t\t\ts.setSelectedLocked(pinned, network, reason, now, true)')
+    shutil.copyfile(Path(__file__).with_name("autoselector_mobile.go"), target / "protocol/group/onlineseti_mobile.go")
     shutil.copyfile(Path(__file__).with_name("autoselector_recovery_test.go"), target / "protocol/group/onlineseti_recovery_test.go")
     subprocess.run(["go", "mod", "edit", f"-replace={MODULE}=./.qthrone/sing-box-cellular"], cwd=core, check=True)
 

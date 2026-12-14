@@ -66,13 +66,22 @@ class MobileMoreFragment : ToolbarFragment() {
             insets
         }
 
-        root.addView(TextView(context).apply {
+        val header = LinearLayout(context).apply { gravity = Gravity.CENTER_VERTICAL }
+        header.addView(ImageView(context).apply {
+            setImageResource(R.drawable.baseline_arrow_back_24)
+            setColorFilter(MobilePalette.text)
+            setPadding(dp(10), dp(10), dp(10), dp(10))
+            contentDescription = getString(androidx.appcompat.R.string.abc_action_bar_up_description)
+            setOnClickListener { parentFragmentManager.popBackStack() }
+        }, LinearLayout.LayoutParams(dp(48), dp(48)))
+        header.addView(TextView(context).apply {
             text = "Ещё"
             textSize = 27f
             setTextColor(MobilePalette.text)
             setTypeface(typeface, Typeface.BOLD)
             setPadding(dp(2), 0, 0, dp(3))
         })
+        root.addView(header)
         root.addView(TextView(context).apply {
             text = "Инструменты и параметры OnlineSeti VPN"
             textSize = 14f

@@ -133,7 +133,7 @@ class MobileDashboardFragment : ToolbarFragment() {
         header.addView(View(context), LinearLayout.LayoutParams(0,1,1f))
         val gear = FrameLayout(context).apply {
             contentDescription = "Ещё и настройки"
-            setOnClickListener { (requireActivity() as MainActivity).selectPrimary(R.id.nav_mobile_more) }
+            setOnClickListener { (requireActivity() as MainActivity).displayFragment(MobileMoreFragment()) }
             addView(ImageView(context).apply {
                 setImageResource(R.drawable.ic_dashboard_gear)
                 imageTintList = android.content.res.ColorStateList.valueOf(MobilePalette.muted)
@@ -567,7 +567,7 @@ class MobileDashboardFragment : ToolbarFragment() {
             appendLine("Скорость: ↑ ${formatRate(if (active) traffic.txRate else 0)}  ↓ ${formatRate(if (active) traffic.rxRate else 0)}")
             append("За сессию: ↑ ${Formatter.formatFileSize(context, if (active) traffic.txTotal else 0)}  ↓ ${Formatter.formatFileSize(context, if (active) traffic.rxTotal else 0)}")
             if (selector.lastSwitchMs > 0) appendLine("\nПоследнее переключение: ${AutoSelectorTexts.ago(context, selector.lastSwitchMs)}")
-            if (selector.lastSwitchReason.isNotBlank()) append("Причина переключения: ${selector.lastSwitchReason}")
+            if (selector.lastSwitchReason.isNotBlank()) append("Причина переключения: ${if (selector.lastSwitchReason == "mobile latency policy") "автовыбор в мобильной сети" else selector.lastSwitchReason}")
             if (error != null) append("\n\nОшибка сервиса: $error")
         }
         if (!isAdded) return@launch
@@ -737,6 +737,7 @@ class MobileDashboardFragment : ToolbarFragment() {
         if (auto) {
             selectedServer?.text = value.selectedName.ifBlank { "Выбор сервера…" }
             val reason = when (value.lastSwitchReason.lowercase()) {
+                "mobile latency policy" -> "Автовыбор в мобильной сети"
                 "failover succeeded" -> "Резерв после сбоя"
                 "initial" -> "Автовыбор"
                 "best available" -> "Лучший доступный узел"

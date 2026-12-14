@@ -143,7 +143,7 @@ class CarrierProcess private constructor(private val process: Process, private v
                     if(kind==CarrierKind.CSQTT) launchJson=CsqttEpoch.apply(launchJson,CsqttEpoch.reserve(),CsqttEpoch.salt())
                     return startOnce(kind,nativeDirectory,privateDirectory,apiLevel,
                         launchJson,socksPort,bridgeCredentials,
-                        remaining,allowInteractions,onStatus,launch)
+                        remaining,allowInteractions,onStatus,launch,renewStalledSession = retries == 0 && kind == CarrierKind.WDTTPLUS)
                 } catch(error:UnavailableCall) {
                     if(attempt==attempts-1) throw error
                     attempt++
@@ -168,6 +168,7 @@ class CarrierProcess private constructor(private val process: Process, private v
             allowInteractions: Boolean = true,
             onStatus: (NativeConnectionStage) -> Unit,
             launch: (ProcessBuilder) -> Process = { it.start() },
+            renewStalledSession: Boolean,
         ): CarrierProcess {
             // withContext may discard a successful return when cancellation wins the
             // dispatcher hand-off. Keep ownership outside it so that process is closed too.
@@ -248,12 +249,25 @@ class CarrierProcess private constructor(private val process: Process, private v
                         runCatching { onStatus(NativeConnectionStage.AUTHORIZING) }
                         val redactor = CarrierLogRedactor(privateJson, bridgeCredentials)
                         moe.matsuri.nb4a.utils.CoreLog.write("[Info] [${kind.name}] Starting native transport")
+                        val mobileCarrier = kind == CarrierKind.WDTTPLUS || kind == CarrierKind.MRTT
+                        val interruptedStartup = AtomicBoolean(false)
+                        fun checkStartupFailure() {
+                            running.startupFailure.get()?.let {
+                                if (interruptedStartup.get()) throw TransientStartup()
+                                throw IllegalStateException(it)
+                            }
+                        }
                         val outputReader=Thread({ runCatching { child.inputStream.bufferedReader().use { input ->
                             input.forEachLine { line ->
                                 runCatching { onStatus(running.health.accept(line)) }
                                 running.captcha.accept(line)
                                 if(NativeSessionPolicy.unavailableCall(line)) running.unavailableCall.set(true)
-                                NativeSessionPolicy.startupFailure(line)?.let { running.startupFailure.compareAndSet(null,it) }
+                                NativeSessionPolicy.startupFailure(line)?.let {
+                                    if (running.startupFailure.get() == null) {
+                                        interruptedStartup.set(mobileCarrier && NativeTransportHealth.isRouteError(line))
+                                        running.startupFailure.set(it)
+                                    }
+                                }
                                 redactor.redact(line)?.let { safe -> moe.matsuri.nb4a.utils.CoreLog.write("[Info] [${kind.name}] $safe") }
                             }
                         } }.also { running.captcha.close() } }, "qThrone-carrier-output").apply { isDaemon = true; start() }
@@ -264,9 +278,13 @@ class CarrierProcess private constructor(private val process: Process, private v
                             coroutineContext.ensureActive()
                             check(!running.captcha.interactionRequired) { "VK confirmation required; connect this profile before testing" }
                             check(!running.captcha.userCancelled) { "VK confirmation cancelled" }
-                            running.startupFailure.get()?.let { throw IllegalStateException(it) }
+                            checkStartupFailure()
                             if(running.health.wrongPassword(running.captcha.waiting)) throw IllegalStateException(WRONG_PASSWORD)
                             if(kind in listOf(CarrierKind.QWDTT,CarrierKind.CSQTT) && running.health.needsRestart(running.captcha.waiting,true)) throw TransientStartup()
+                            // A stale relay after handover can keep retrying the same failed handshake.
+                            // Renew once within the existing startup deadline.
+                            if (renewStalledSession && !running.captcha.waiting &&
+                                running.health.stalledFirstHandshake()) throw TransientStartup()
                             val now=System.nanoTime()
                             if(running.captcha.waiting) {
                                 val paused=(now-lastWaitTick).coerceAtMost(interactionBudget)
@@ -276,7 +294,10 @@ class CarrierProcess private constructor(private val process: Process, private v
                             val exited = try { child.exitValue(); true } catch (_: IllegalThreadStateException) { false }
                             if(exited) {
                                 outputReader.join(200)
-                                running.startupFailure.get()?.let { throw IllegalStateException(it) }
+                                checkStartupFailure()
+                                if (mobileCarrier && running.health.routeInterrupted &&
+                                    !running.captcha.userCancelled && !running.captcha.interactionRequired &&
+                                    !running.health.wrongPassword(false)) throw TransientStartup()
                                 if(kind==CarrierKind.QWDTT && running.unavailableCall.get()) throw UnavailableCall()
                                 if(kind in listOf(CarrierKind.QWDTT,CarrierKind.CSQTT) && running.health.transientFailure) throw TransientStartup()
                                 error(running.startupFailure.get() ?: "Transport client stopped before becoming ready")
@@ -286,7 +307,7 @@ class CarrierProcess private constructor(private val process: Process, private v
                                 runCatching { onStatus(NativeConnectionStage.CONNECTED) }
                                 return@withContext running
                             }
-                            running.startupFailure.get()?.let { throw IllegalStateException(it) }
+                            checkStartupFailure()
                             delay(100)
                         }
                         throw IllegalStateException("Transport client startup timed out")

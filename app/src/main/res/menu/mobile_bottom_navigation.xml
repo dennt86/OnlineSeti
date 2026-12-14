@@ -3,5 +3,4 @@
     <item android:id="@+id/nav_mobile_home" android:icon="@drawable/ic_dashboard_home" android:title="Главная" />
     <item android:id="@+id/nav_mobile_servers" android:icon="@drawable/ic_dashboard_servers" android:title="Серверы" />
     <item android:id="@+id/nav_route" android:icon="@drawable/ic_dashboard_routes" android:title="Маршруты" />
-    <item android:id="@+id/nav_mobile_more" android:icon="@drawable/ic_dashboard_more" android:title="Ещё" />
 </menu>

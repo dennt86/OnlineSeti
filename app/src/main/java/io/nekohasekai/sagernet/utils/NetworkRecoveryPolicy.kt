@@ -4,6 +4,11 @@ import java.util.ArrayDeque
 
 /** Whether a physical uplink has returned after Android reported it unvalidated. */
 object NetworkRecoveryPolicy {
+    // A mobile operator may carry the VPN even while Android's validation endpoint is unreachable.
+    fun canProbeMobile(cellular: Boolean, internet: Boolean, suspended: Boolean,
+                       captive: Boolean, defaultRoute: Boolean): Boolean =
+        cellular && internet && !suspended && !captive && defaultRoute
+
     fun shouldResetConnections(previousValidated: Boolean?, validated: Boolean): Boolean =
         previousValidated == false && validated
 }

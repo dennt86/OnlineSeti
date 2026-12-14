@@ -64,3 +64,48 @@ func TestCellularReservePrefersMRTTThenRegular(t *testing.T) {
  health.put(time.Millisecond, time.Now())
  if s.pick("tcp", nil) != wdtt { t.Fatal("WDTT did not return after recovery") }
 }
+
+func TestMobileLatencyGuard(t *testing.T) {
+ now:=time.Unix(100000,0)
+ var m mobileChoice
+ vote:=func(offset int,a,b int,failed bool)bool{
+  return m.prefer("other",time.Duration(a)*time.Millisecond,time.Duration(b)*time.Millisecond,failed,now.Add(time.Duration(offset)*time.Second))
+ }
+ if !vote(0,400,298,false){t.Fatal("did not choose first faster pair")}
+ for i:=15;i<=285;i+=15{ if vote(i,400,200,false){t.Fatal("changed in hold period")} }
+ if vote(300,600,490,false)||vote(310,200,130,false){t.Fatal("one threshold insufficient")}
+ if vote(320,400,250,false)||vote(350,400,250,false)||vote(365,400,390,false){t.Fatal("short burst")}
+ if vote(380,320,240,false)||vote(410,320,240,false)||!vote(440,320,240,false){t.Fatal("sustained advantage ignored")}
+ if !vote(445,0,500,true){t.Fatal("hold prevented failover")}
+ if vote(450,0,0,true){t.Fatal("failed alternate selected")}
+}
+
+func TestMobileAdaptiveRoute(t *testing.T) {
+ t0:=time.Now()
+ s:=&AutoSelector{pinnedTag:"wdtt",pinnedFailoverFailures:5,cellularReserve:map[string]bool{"mrtt":true},mobile:mobileChoice{primary:"wdtt"},members:map[string]*memberHealth{},outbounds:map[string]adapter.Outbound{}}
+ for _,name:=range []string{"wdtt","mrtt","regular"}{
+  s.members[name]=newMemberHealth(name,10,time.Minute)
+  s.outbounds[name]=&recoveryTestOutbound{name:name}
+ }
+ pair:=[]probeResult{{tag:"wdtt",value:400*time.Millisecond,at:t0},{tag:"mrtt",value:290*time.Millisecond,at:t0},{tag:"regular",value:time.Millisecond,at:t0}}
+ s.compareMobileLocked(pair,t0)
+ for _,net:=range []string{"tcp","udp"}{
+  if s.pick(net,nil)!=s.outbounds["mrtt"]||s.pick(net,map[string]bool{"mrtt":true})!=nil {t.Fatal("bad dial priority",net)}
+ }
+ for i:=0;i<4;i++ {s.members["mrtt"].put(rttFailed,t0)}
+ pair[1].value=rttFailed
+ s.compareMobileLocked(pair,t0)
+ if s.pinnedTag!="mrtt"{t.Fatal("early failover")}
+ s.members["mrtt"].put(rttFailed,t0)
+ s.suspended=true
+ s.compareMobileLocked(pair,t0)
+ if s.pinnedTag!="mrtt"{t.Fatal("outage changed selection")}
+ s.suspended=false
+ s.compareMobileLocked(pair,t0)
+ if s.pick("tcp",nil)!=s.outbounds["wdtt"]{t.Fatal("failed to restore working mobile")}
+ s.mobile.manual=true
+ s.members["wdtt"].consecutiveProbeFailures=5
+ pair[1].value=time.Millisecond
+ s.compareMobileLocked(pair,t0)
+ if s.pinnedTag!="wdtt"{t.Fatal("manual pin overridden")}
+}

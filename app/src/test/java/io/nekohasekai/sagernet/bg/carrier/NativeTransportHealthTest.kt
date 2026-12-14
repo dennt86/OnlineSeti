@@ -4,6 +4,28 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class NativeTransportHealthTest {
+    @Test fun onlyStalledInitialHandshakeNeedsRenewal() {
+        var now = 0L
+        val health = NativeTransportHealth { now }
+        health.accept("WRAP_AUTH_TIMEOUT")
+        assertFalse(health.stalledFirstHandshake())
+        now = 9_000L
+        assertTrue(health.stalledFirstHandshake())
+        health.accept("[READY]")
+        assertFalse(health.stalledFirstHandshake())
+    }
+
+    @Test fun interruptedMobileStartupIsDistinctFromAccountFailure() {
+        val health = NativeTransportHealth()
+        health.accept("VK Calls login: invalid token")
+        health.accept("VK confirmation required")
+        assertFalse(health.routeInterrupted)
+        assertTrue(NativeTransportHealth.isRouteError("VK Calls login: dial tcp: connect: software caused connection abort"))
+        health.accept("dial udp: network is unreachable")
+        health.accept("workers stopped")
+        assertTrue(health.routeInterrupted)
+    }
+
     @Test fun serviceWatchdogCoversWdttPlusButNotUninstrumentedCarriers() {
         assertTrue(CarrierKind.QWDTT.supportsServiceWatchdog)
         assertTrue(CarrierKind.WDTTPLUS.supportsServiceWatchdog)

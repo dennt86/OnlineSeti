@@ -15,6 +15,15 @@ internal class NativeTransportHealth(private val clock: () -> Long = { System.na
     private var serverRestartAt = 0L
     private var wrapTimeouts = 0
     private var workers: Int? = null
+    companion object {
+        fun isRouteError(line: String): Boolean =
+            line.contains("software caused connection abort", true) ||
+            line.contains("network is unreachable", true) || line.contains("no route to host", true) ||
+            line.contains("network is down", true) || line.contains("connection reset by peer", true)
+    }
+
+    @Volatile var routeInterrupted = false
+        private set
     var transientFailure = false
         private set
     var credentialsFailed = false
@@ -54,6 +63,7 @@ internal class NativeTransportHealth(private val clock: () -> Long = { System.na
         // A DTLS handshake the server never answers: the password (WRAP key) does not match.
         if (line.contains("WRAP_AUTH_TIMEOUT", true)) { if ((workers ?: 0) > 0) wrapTimeouts = 0 else wrapTimeouts++ }
         if (line.contains("[READY]") || line.contains("[CSQTT diagnostic] READY")) workers = maxOf(1, workers ?: 0)
+        if (isRouteError(line)) routeInterrupted = true
         val flood = line.contains("Flood control", true) || Regex("error_code[\\s:=]+9\\b").containsMatchIn(line)
         // Only a failed solve counts, like the original app: "капча решена" lines are progress.
         val captchaFailed = captchaFailure.containsMatchIn(line)
@@ -79,6 +89,9 @@ internal class NativeTransportHealth(private val clock: () -> Long = { System.na
     @Synchronized fun hasAtLeastWorkers(count: Int): Boolean = (workers ?: 0) >= count
 
     /** The original watchdog's verdict: three WRAP timeouts and no worker ever up after 30 s. */
+    @Synchronized fun stalledFirstHandshake(): Boolean =
+        !everActive && (workers ?: 0) == 0 && wrapTimeouts > 0 && clock() - startedAt >= 8_000
+
     @Synchronized fun wrongPassword(captchaWaiting: Boolean): Boolean =
         !captchaWaiting && !everActive && wrapTimeouts >= 3 && clock() - startedAt > 30_000
 

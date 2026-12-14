@@ -2,12 +2,16 @@ package app.qthrone.mobile.group
 
 import androidx.core.net.toUri
 import app.qthrone.mobile.R
+import app.qthrone.mobile.database.DataStore
 import app.qthrone.mobile.database.SubUserInfo
 import app.qthrone.mobile.ktx.HttpGetOptions
 import app.qthrone.mobile.ktx.Logs
 import app.qthrone.mobile.ktx.app
+import app.qthrone.mobile.ktx.appRequestsViaProxy
 import app.qthrone.mobile.ktx.httpGet
 import app.qthrone.mobile.ktx.readableMessage
+import app.qthrone.mobile.ktx.serviceConnected
+import app.qthrone.mobile.ui.OnlinesetiLinks
 import java.io.ByteArrayOutputStream
 
 /** GroupUpdater::fetch (GroupUpdater.cpp:448-463), plus the Android `content://` subscription URLs. */
@@ -34,10 +38,17 @@ object SubscriptionFetch {
     }
 
     private fun request(url: String, identity: RequestIdentity): Result {
-        val response = httpGet(
-            url,
-            HttpGetOptions(userAgent = identity.userAgent, headers = identity.headers(), maxBytes = MAX_BYTES),
-        )
+        val ownSubscription = OnlinesetiLinks.isSubscriptionUrl(url)
+        val headers = if (ownSubscription) identity.headers() + ("X-OnlineSeti-Subscription" to "full")
+            else identity.headers()
+        val primary = httpGet(url, HttpGetOptions(userAgent = identity.userAgent, headers = headers, maxBytes = MAX_BYTES))
+        val response = if (primary.networkUnavailable && ownSubscription &&
+            !appRequestsViaProxy() && serviceConnected() && !DataStore.mixedInboundDisabled
+        ) {
+            // Repeat through the running VPN when Android's default socket cannot reach the first-party feed.
+            httpGet(url, HttpGetOptions(userAgent = identity.userAgent, headers = headers, maxBytes = MAX_BYTES, useProxy = true))
+                .takeIf { it.ok } ?: primary
+        } else primary
         if (!response.ok) {
             val body = String(response.data, 0, minOf(response.data.size, MAX_LOGGED_BODY), Charsets.UTF_8)
             return Result(body, SubUserInfo(), response.error)

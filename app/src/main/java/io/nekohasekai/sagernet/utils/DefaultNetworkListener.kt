@@ -129,6 +129,11 @@ object DefaultNetworkListener {
             runBlocking { networkActor.send(NetworkMessage.Update(network)) }
         }
 
+        override fun onLinkPropertiesChanged(network: Network, linkProperties: android.net.LinkProperties) {
+            // The default route can arrive after capabilities, without another validation callback.
+            runBlocking { networkActor.send(NetworkMessage.Update(network)) }
+        }
+
         override fun onLost(network: Network) {
             Logs.d("DefaultNetworkListener onLost enter network=$network thread=${Thread.currentThread().name}")
             runBlocking { networkActor.send(NetworkMessage.Lost(network)) }

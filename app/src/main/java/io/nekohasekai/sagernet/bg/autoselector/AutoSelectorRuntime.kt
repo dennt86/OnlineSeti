@@ -235,37 +235,34 @@ object AutoSelectorRuntime {
         if (memberProfileIds.isEmpty()) return
         val target = DataStore.selectedProxy
         if (!runCatching { ProfileManager.getProfile(target)?.type == AutoSelectorProfiles.TYPE }.getOrDefault(false)) return
+        val proxy = service.data.proxy ?: return
+        val network = SagerNet.underlyingNetwork ?: return
         launchPending {
-            // Wait for Android to finish the handover. A live recheck is not enough: the running
-            // core keeps the member list from the old network (and a Wi-Fi build has no WDTT Plus
-            // member at all). Clear and refresh network-dependent measurements before rebuilding,
-            // so the new selector doesn't inherit the previous uplink's profile ordering.
+            // A second transition can arrive before the first selector has finished launching.
+            // Keep only the latest transition, and never restart a replacement or stopped proxy.
             delay(600L)
-            if (service.data.state != BaseService.State.Connected || DataStore.selectedProxy != target) return@launchPending
-            val activeRun = synchronized(lock) {
-                run?.takeIf { it.service === service && it.build.selectorId == target }
-            } ?: run {
-                Logs.i("[Auto selector] Uplink changed while selector is not attached yet; normal service recovery will rebuild it.")
-                return@launchPending
-            }
-            AutoSelectorProfiles.clearNetworkDependentResults(memberProfileIds)
-            Logs.i("[Auto selector] Rechecking ${memberProfileIds.size} profiles on the new uplink before rebuilding.")
+            fun stillCurrent() = service.data.proxy === proxy && DataStore.selectedProxy == target &&
+                SagerNet.underlyingNetwork == network && service.data.state.canStop
+            if (!stillCurrent()) return@launchPending
+            service.data.connectingJob?.join()
+            if (!stillCurrent() || service.data.state != BaseService.State.Connected ||
+                proxy.config.autoSelector?.selectorId != target) return@launchPending
             val cellular = WdttPlusNetworkPolicy.isCellularDefault()
-            val missing = withContext(Dispatchers.IO) {
+            // Starting test transports here used to block real traffic and open the same
+            // mobile session twice. The new core probes its own members immediately.
+            withContext(Dispatchers.IO) {
                 val history = app.getSharedPreferences("recent_routes_$cellular", 0)
                 val now = System.currentTimeMillis() / 1000
-                memberProfileIds.filter { id ->
+                AutoSelectorProfiles.clearNetworkDependentResults(memberProfileIds)
+                for (id in memberProfileIds) {
                     val at = history.getLong("time$id", 0L)
                     val ms = history.getInt("ms$id", 0)
-                    if (now - at in 0L..600L && ms > 0) {
-                        SagerDatabase.proxyDao.updateLatency(id, ms, at, null)
-                        false
-                    } else true
+                    if (now - at in 0L..600L && ms > 0) SagerDatabase.proxyDao.updateLatency(id, ms, at, null)
                 }
+                AutoSelectorProfiles.rerankFromCache(target)
             }
-            measure(service, target, missing)
-            if (claim() && current() === activeRun && service.data.state == BaseService.State.Connected &&
-                DataStore.selectedProxy == target
+            if (claim() && stillCurrent() && service.data.state == BaseService.State.Connected &&
+                !DataStore.waitingForPhysicalNetwork
             ) {
                 Logs.i("[Auto selector] Uplink changed; rebuilding the selector for the new network policy.")
                 service.stopRunner(true, reason = "auto_selector_uplink_changed")

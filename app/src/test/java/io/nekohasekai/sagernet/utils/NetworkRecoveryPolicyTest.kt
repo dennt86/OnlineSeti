@@ -6,6 +6,19 @@ import org.junit.Test
 
 class NetworkRecoveryPolicyTest {
     @Test
+    fun mobileReturnCanProbeWithoutAndroidValidationOnlyWithUsableRoute() {
+        fun ready(mobile: Boolean = true, internet: Boolean = true, suspended: Boolean = false,
+                  captive: Boolean = false, route: Boolean = true) =
+            NetworkRecoveryPolicy.canProbeMobile(mobile, internet, suspended, captive, route)
+        assertTrue(ready())
+        assertFalse(ready(mobile = false))
+        assertFalse(ready(internet = false))
+        assertFalse(ready(suspended = true))
+        assertFalse(ready(captive = true))
+        assertFalse(ready(route = false))
+    }
+
+    @Test
     fun resetsOnlyWhenValidationReturnsAfterAnOutage() {
         assertFalse(NetworkRecoveryPolicy.shouldResetConnections(null, true))
         assertFalse(NetworkRecoveryPolicy.shouldResetConnections(true, true))

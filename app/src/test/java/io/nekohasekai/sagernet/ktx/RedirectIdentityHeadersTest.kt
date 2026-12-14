@@ -14,12 +14,14 @@ class RedirectIdentityHeadersTest {
         .add("x-device-os", "Android")
         .add("x-ver-os", "16")
         .add("x-device-model", "Phone")
+        .add("X-OnlineSeti-Subscription", "full")
         .build()
 
     @Test
     fun sameOriginRedirectKeepsSubscriptionHeaders() {
         val redirected = "https://subscription.example/next".toHttpUrl()
         assertEquals("device-id", headersForRedirect(original, redirected, headers)["x-hwid"])
+        assertEquals("full", headersForRedirect(original, redirected, headers)["X-OnlineSeti-Subscription"])
     }
 
     @Test
@@ -30,6 +32,7 @@ class RedirectIdentityHeadersTest {
         assertNull(result["x-device-os"])
         assertNull(result["x-ver-os"])
         assertNull(result["x-device-model"])
+        assertNull(result["X-OnlineSeti-Subscription"])
         assertEquals("OnlineSeti", result["User-Agent"])
     }
 

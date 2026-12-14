@@ -1,0 +1,106 @@
+package group
+
+import "time"
+
+// All state is protected by AutoSelector.access. Only compare live samples from
+// the same round. A restored average, a dial and an interface outage are not votes.
+type mobileChoice struct {
+	primary, automatic            string
+	manual, compared              bool
+	challenger                    string
+	since, last, changed, checked time.Time
+}
+
+func (m *mobileChoice) reset() {
+	m.challenger = ""
+	m.since, m.last = time.Time{}, time.Time{}
+}
+
+func (m *mobileChoice) prefer(tag string, current, other time.Duration, failed bool, now time.Time) bool {
+	if tag == "" || other <= 0 || other == rttFailed {
+		m.reset()
+		return false
+	}
+	if !failed && (current <= 0 || current == rttFailed) {
+		m.reset()
+		return false
+	}
+	initial := !m.compared
+	m.compared = true
+	if !failed && !initial {
+		if current-other < 80*time.Millisecond || other > current*3/4 {
+			m.reset()
+			return false
+		}
+		if m.challenger != tag || now.Sub(m.last) > 40*time.Second {
+			m.challenger, m.since = tag, now
+		}
+		m.last = now
+		if now.Sub(m.since) < time.Minute || now.Sub(m.changed) < 5*time.Minute {
+			return false
+		}
+	} else if !failed && other >= current {
+		return false
+	}
+	m.reset()
+	m.changed = now
+	return true
+}
+
+func (s *AutoSelector) mobileBatch(now time.Time) []string {
+	s.access.Lock()
+	defer s.access.Unlock()
+	m := &s.mobile
+	if m.primary == "" || m.manual || s.suspended || now.Before(s.recoveryUntil) ||
+		now.Sub(m.checked) < 12*time.Second {
+		return nil
+	}
+	// Only the two mobile candidates need frequent comparisons. Leave the
+	// full subscription sweep and its configured interval alone.
+	for _, node := range s.ranked {
+		if s.cellularReserve[node.tag] {
+			return []string{s.pinnedTag, node.tag}
+		}
+	}
+	return nil
+}
+
+func (s *AutoSelector) compareMobileLocked(results []probeResult, now time.Time) {
+	m := &s.mobile
+	if m.primary == "" || m.manual {
+		return
+	}
+	if s.suspended || now.Before(s.recoveryUntil) {
+		m.reset()
+		return
+	}
+	pin := s.pinnedTag
+	h := s.members[pin]
+	if h == nil {
+		return
+	}
+	var current, best time.Duration
+	var candidate string
+	for _, r := range results {
+		if r.err != nil || r.value <= 0 || r.value == rttFailed || now.Sub(r.at) > 20*time.Second {
+			continue
+		}
+		if r.tag == pin {
+			current = r.value
+			continue
+		}
+		if !s.cellularReserve[r.tag] || (s.maxRTT > 0 && r.value >= s.maxRTT) {
+			continue
+		}
+		if candidate == "" || r.value < best {
+			candidate, best = r.tag, r.value
+		}
+	}
+	m.checked = now
+	if m.prefer(candidate, current, best, h.consecutiveProbeFailures >= s.pinnedFailoverFailures, now) {
+		// Rotate both roles under the same lock used by pick and selection.
+		delete(s.cellularReserve, candidate)
+		s.cellularReserve[pin] = true
+		s.pinnedTag = candidate
+	}
+}

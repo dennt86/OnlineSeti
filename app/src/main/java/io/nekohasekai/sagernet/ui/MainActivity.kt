@@ -1,13 +1,11 @@
 package app.qthrone.mobile.ui
 
 import android.annotation.SuppressLint
-import android.animation.ValueAnimator
 import android.app.ActivityManager
 import android.content.ActivityNotFoundException
 import android.content.Context
 import android.content.Intent
 import android.graphics.Rect
-import android.graphics.Color
 import android.net.Uri
 import android.os.Bundle
 import android.os.RemoteException
@@ -37,8 +35,6 @@ import app.qthrone.mobile.aidl.TrafficDataBatch
 import app.qthrone.mobile.bg.BaseService
 import app.qthrone.mobile.bg.SagerConnection
 import app.qthrone.mobile.database.DataStore
-import app.qthrone.mobile.update.UpdateAvailability
-import app.qthrone.mobile.update.UpdateManager
 import app.qthrone.mobile.database.SettingsRegistry
 import app.qthrone.mobile.database.ProfileManager
 import app.qthrone.mobile.database.preference.OnPreferenceDataStoreChangeListener
@@ -63,8 +59,6 @@ import app.qthrone.mobile.utils.Theme
 import app.qthrone.mobile.utils.WifiStateAccess
 import app.qthrone.mobile.widget.bars
 import androidx.lifecycle.lifecycleScope
-import androidx.lifecycle.Lifecycle
-import androidx.lifecycle.repeatOnLifecycle
 import androidx.drawerlayout.widget.DrawerLayout
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -85,7 +79,6 @@ class MainActivity : ThemedActivity(),
     lateinit var navigation: NavigationView
     private var currentMainFragment: ToolbarFragment? = null
     private var selectingPrimary = false
-    private var updateBadgeAnimator: ValueAnimator? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -119,14 +112,6 @@ class MainActivity : ThemedActivity(),
             if (!selectingPrimary) selectPrimary(item.itemId)
             true
         }
-        lifecycleScope.launch {
-            repeatOnLifecycle(Lifecycle.State.STARTED) {
-                launch { UpdateManager.state.collect { refreshUpdateBadge(it) } }
-                launch { UpdateAvailability.observe().collect { refreshUpdateBadge(UpdateManager.state.value) } }
-            }
-        }
-        // The client edition keeps the everyday destinations and tucks technical routing
-        // behind the settings entry. Pro keeps all four destinations.
         if (BuildConfig.BUILD_TYPE == "client") {
             binding.bottomNavigation.menu.findItem(R.id.nav_route)?.isVisible = false
         }
@@ -137,7 +122,7 @@ class MainActivity : ThemedActivity(),
             currentMainFragment = supportFragmentManager.findFragmentById(R.id.fragment_holder) as? ToolbarFragment
             binding.bottomNavigation.visibility = if (
                 currentMainFragment is MobileDashboardFragment || currentMainFragment is MobileHomeFragment ||
-                currentMainFragment is MobileRoutingFragment || currentMainFragment is MobileMoreFragment
+                currentMainFragment is MobileRoutingFragment
             ) View.VISIBLE else View.GONE
         }
         // NavigationView pads its header and menu itself (top/bottom); its side follows side bars and cutouts.
@@ -218,37 +203,11 @@ class MainActivity : ThemedActivity(),
 
     override fun onResume() {
         super.onResume()
-        refreshUpdateBadge(UpdateManager.state.value)
         MessageStore.setCurrentActivity(this)
         DataStore.serviceError.takeIf { it.isNotEmpty() }?.let(::showServiceError)
 
         if (DataStore.hideFromRecentApps) {
             applyHideFromRecentApps(DataStore.hideFromRecentApps)
-        }
-    }
-
-    private fun refreshUpdateBadge(state: UpdateManager.State) {
-        if (!::binding.isInitialized) return
-        val available = UpdateAvailability.isAvailable() || state is UpdateManager.State.Available
-        val itemId = R.id.nav_mobile_more
-        if (!available) {
-            updateBadgeAnimator?.cancel()
-            updateBadgeAnimator = null
-            binding.bottomNavigation.removeBadge(itemId)
-            return
-        }
-
-        val badge = binding.bottomNavigation.getOrCreateBadge(itemId).apply {
-            backgroundColor = Color.rgb(255, 184, 0)
-            isVisible = true
-        }
-        if (updateBadgeAnimator?.isStarted == true) return
-        updateBadgeAnimator = ValueAnimator.ofInt(96, 255).apply {
-            duration = 850
-            repeatMode = ValueAnimator.REVERSE
-            repeatCount = ValueAnimator.INFINITE
-            addUpdateListener { badge.alpha = it.animatedValue as Int }
-            start()
         }
     }
 
@@ -428,11 +387,11 @@ class MainActivity : ThemedActivity(),
         if(fragment !is MobileHomeFragment && supportFragmentManager.findFragmentById(R.id.fragment_holder)!=null) transaction.addToBackStack(null)
         transaction.commitAllowingStateLoss()
         binding.drawerLayout.closeDrawers()
-        binding.bottomNavigation.visibility = if (fragment is MobileDashboardFragment || fragment is MobileHomeFragment || fragment is MobileRoutingFragment || fragment is MobileMoreFragment) View.VISIBLE else View.GONE
+        binding.bottomNavigation.visibility = if (fragment is MobileDashboardFragment || fragment is MobileHomeFragment || fragment is MobileRoutingFragment) View.VISIBLE else View.GONE
         syncMainControls(fragment, showWhenConnected = false, animate = true)
     }
 
-    /** Switch the four primary destinations without stacking tabs as nested pages. */
+    /** Switch the primary destinations without stacking tabs as nested pages. */
     fun selectPrimary(@IdRes id: Int) {
         if (selectingPrimary) return
         selectingPrimary = true
@@ -441,7 +400,6 @@ class MainActivity : ThemedActivity(),
                 R.id.nav_mobile_home -> MobileDashboardFragment()
                 R.id.nav_mobile_servers -> MobileHomeFragment.servers()
                 R.id.nav_route -> MobileRoutingFragment()
-                R.id.nav_mobile_more -> MobileMoreFragment()
                 else -> return
             }
             supportFragmentManager.popBackStackImmediate(null, androidx.fragment.app.FragmentManager.POP_BACK_STACK_INCLUSIVE)
@@ -506,7 +464,6 @@ class MainActivity : ThemedActivity(),
         when (id) {
             R.id.nav_mobile_home -> { selectPrimary(id); return true }
             R.id.nav_mobile_servers -> { selectPrimary(id); return true }
-            R.id.nav_mobile_more -> { selectPrimary(id); return true }
             R.id.nav_configuration -> {
                 displayFragment(ConfigurationFragment())
             }
@@ -736,8 +693,6 @@ class MainActivity : ThemedActivity(),
 
     override fun onDestroy() {
         captchaController?.close();captchaController=null
-        updateBadgeAnimator?.cancel()
-        updateBadgeAnimator = null
         super.onDestroy()
         DataStore.configurationStore.unregisterChangeListener(this)
         connection.disconnect(this)

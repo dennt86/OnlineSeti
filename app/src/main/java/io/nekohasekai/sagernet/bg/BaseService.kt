@@ -39,6 +39,7 @@ import app.qthrone.mobile.ktx.*
 import app.qthrone.mobile.outbound.json.jsonObjectOf
 import app.qthrone.mobile.outbound.types.AutoSelector
 import app.qthrone.mobile.utils.DefaultNetworkListener
+import android.net.NetworkCapabilities
 import app.qthrone.mobile.utils.NetworkRecoveryPolicy
 import app.qthrone.mobile.utils.PlatformNotifications
 import app.qthrone.mobile.utils.WifiStateAccess
@@ -577,7 +578,7 @@ class BaseService {
             // Tracks the underlying network for VpnService.setUnderlyingNetworks only; the
             // "reset on network change" switch is applied by NativeInterface's monitor callback.
             var observedNetwork=SagerNet.underlyingNetwork
-            var observedValidated: Boolean? = null
+            var observedReady: Boolean? = null
             var uplinkLostAt: Long? = null
             // Seed from Android's current physical default network. This value is recreated on
             // every service restart; leaving it null makes the first callback request another
@@ -585,7 +586,7 @@ class BaseService {
             var observedCellular: Boolean? = WdttPlusNetworkPolicy.isCellularDefault()
             DefaultNetworkListener.start(this) { network ->
                 if (network == null) {
-                    observedValidated = false
+                    observedReady = false
                     val hadNetwork = observedNetwork != null
                     observedNetwork=null
                     SagerNet.underlyingNetwork=null
@@ -599,11 +600,21 @@ class BaseService {
                     // Wait for a validated replacement before choosing a Wi-Fi fallback.
                     return@start
                 }
-                val validated = SagerNet.connectivity.getNetworkCapabilities(network)
-                    ?.hasCapability(android.net.NetworkCapabilities.NET_CAPABILITY_VALIDATED) ?: false
-                val uplinkRecovered = NetworkRecoveryPolicy.shouldResetConnections(observedValidated, validated)
-                observedValidated = validated
-                if (!validated) {
+                val caps = SagerNet.connectivity.getNetworkCapabilities(network)
+                val linkProperties = SagerNet.connectivity.getLinkProperties(network)
+                val validated = caps?.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED) == true
+                val ready = validated || (caps != null && NetworkRecoveryPolicy.canProbeMobile(
+                    cellular = caps.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR) &&
+                        !caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) &&
+                        caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_NOT_VPN),
+                    internet = caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET),
+                    suspended = Build.VERSION.SDK_INT >= 28 && !caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_NOT_SUSPENDED),
+                    captive = caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_CAPTIVE_PORTAL),
+                    defaultRoute = linkProperties?.routes?.any { it.isDefaultRoute } == true,
+                ))
+                val uplinkRecovered = NetworkRecoveryPolicy.shouldResetConnections(observedReady, ready)
+                observedReady = ready
+                if (!ready) {
                     SagerNet.underlyingNetwork = network
                     DataStore.vpnService?.updateUnderlyingNetwork()
                     if (DataStore.waitingForPhysicalNetwork) {
@@ -613,18 +624,18 @@ class BaseService {
                     return@start
                 }
                 if (DataStore.waitingForPhysicalNetwork) {
-                    Logs.i("Physical network validated; resuming protocol selection")
+                    Logs.i("Physical network ready (validated=$validated); resuming protocol selection")
                     DataStore.waitingForPhysicalNetwork = false
-                    if (data.state == State.Connecting) data.changeState(State.Connected)
+                    if (data.state == State.Connecting && data.connectingJob == null) data.changeState(State.Connected)
                 }
                 if (uplinkRecovered && data.state == State.Connected) {
                     val activeProxy = data.proxy
-                    Logs.w("Physical uplink became validated again; resetting stale proxy connections")
+                    Logs.w("Physical uplink ready again; resetting stale proxy connections")
                     CoroutineScope(Dispatchers.IO).launch {
                         if (data.proxy === activeProxy) activeProxy?.boxOrNull?.resetNetwork()
                     }
                 }
-                SagerNet.connectivity.getLinkProperties(network)?.also { link ->
+                linkProperties?.also { link ->
                     val previousNetwork=observedNetwork
                     observedNetwork=network
                     SagerNet.underlyingNetwork = network
@@ -722,6 +733,10 @@ class BaseService {
                             }
                             if (networkNeedsRecheck && members.isNotEmpty()) {
                                 Logs.i("Wi-Fi/cellular state changed; refreshing saved health for all auto-selector members")
+                                // The selector owns this transition, including repeated callbacks
+                                // for the same interface while its new transports are starting.
+                                upstreamInterfaceName = link.interfaceName
+                                data.networkChangeJob?.cancel()
                                 AutoSelectorRuntime.networkChanged(this, members.map { it.id })
                                 return@start
                             }
