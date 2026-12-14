@@ -160,13 +160,11 @@ class MobileHomeFragment : ToolbarFragment() {
             else -> Color.argb(45, 103, 116, 128)
         })
     }
-    private fun profileLatency(id: Long): Int {
-        val holder = latencyViews[id]
-        val state = TestSessionClient.state.value
-        val result = state.rows[id].takeUnless { state.testCurrent }
-        if (result?.failed == true || (result?.error?.isNotEmpty() == true && !ProxyEntity.isTestAborted(result.error))) return -1
-        return result?.takeIf { it.ok && it.latency > 0 }?.latency ?: (holder?.tag as? Int ?: 0)
-    }
+    private fun latencySnapshot() = ProfileLatency(
+        DataStore.serviceState.connected, AutoSelectorClient.status.value, TestSessionClient.state.value
+    )
+    private fun profileLatency(id: Long): Int =
+        latencySnapshot().forProfile(id, latencyViews[id]?.tag as? Int ?: 0)
     private fun text(value: String, size: Float = 16f, color: Int = MobilePalette.text) = TextView(requireContext()).apply {
         text = value; textSize = size; setTextColor(color)
         setPadding(dp(14), dp(12), dp(14), dp(12))
@@ -231,7 +229,10 @@ class MobileHomeFragment : ToolbarFragment() {
             override fun onInvalidated(tables: Set<String>) { activity?.runOnUiThread { refresh() } }
         }.also { SagerDatabase.instance.invalidationTracker.addObserver(it) }
         viewLifecycleOwner.lifecycleScope.launch { SubscriptionClient.states.collect { updateSubscriptionButtons() } }
-        viewLifecycleOwner.lifecycleScope.launch { AutoSelectorClient.status.collect { updateAutoSelectorCard(it) } }
+        viewLifecycleOwner.lifecycleScope.launch { AutoSelectorClient.status.collect {
+            updateAutoSelectorCard(it)
+            updateLatencies()
+        } }
         viewLifecycleOwner.lifecycleScope.launch { app.qthrone.mobile.route.ProviderGeoAssets.states.collect { updateGeoStatus() } }
         viewLifecycleOwner.lifecycleScope.launch { TestSessionClient.queuedProfiles.collect { updateLatencies() } }
         viewLifecycleOwner.lifecycleScope.launch { TestSessionClient.state.collect {
@@ -779,12 +780,13 @@ class MobileHomeFragment : ToolbarFragment() {
     }
     private fun updateLatencies() {
         val state=TestSessionClient.state.value
+        val snapshot = latencySnapshot()
         latencyViews.forEach { (id, holder) ->
             val result=state.rows[id].takeUnless { state.testCurrent }
             val busy=id in TestSessionClient.queuedProfiles.value || (state.running && result != null && result.phase != app.qthrone.mobile.ui.test.RowPhase.DONE)
-            val latency=result?.takeIf { it.ok }?.latency ?: (holder.tag as? Int ?: 0)
-            val unavailable=result?.failed==true || (result?.error?.isNotEmpty()==true && !ProxyEntity.isTestAborted(result.error)) || latency < 0
-            val label=if(unavailable) getString(R.string.qmobile_unavailable) else if(latency>0) "$latency ms" else ""
+            val latency = snapshot.forProfile(id, holder.tag as? Int ?: 0)
+            val unavailable = latency < 0
+            val label = if (unavailable) getString(R.string.qmobile_unavailable) else if (latency > 0) "$latency мс" else ""
             val colorLatency=if(busy) 0 else if(unavailable) -1 else latency
             val marker="${if(busy) "busy" else label}:$colorLatency"
             val previous=holder.contentDescription?.toString()

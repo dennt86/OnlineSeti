@@ -584,9 +584,6 @@ class MobileDashboardFragment : ToolbarFragment() {
                 android.widget.Toast.makeText(host, "Проверяем соединение…", android.widget.Toast.LENGTH_SHORT).show()
                 viewLifecycleOwner.lifecycleScope.launch {
                     val result = withContext(Dispatchers.IO) { runCatching { host.urlTest() } }
-                    if (!selector.active && DataStore.serviceState.connected && relayProfileId == profileId) {
-                        savedLatency = result.getOrNull()?.toInt()?.coerceAtLeast(0) ?: 0
-                    }
                     MobileAlertDialogBuilder(host).setTitle("Проверка соединения")
                         .setMessage(result.fold({ if (it > 0) "Ответ получен за $it мс" else "Соединение установлено" },
                             { error ->
@@ -723,18 +720,13 @@ class MobileDashboardFragment : ToolbarFragment() {
             else -> "Нажмите, чтобы подключиться"
         }
         elapsed?.setTextColor(if (MobilePalette.light || !connected) MobilePalette.muted else mode.color)
-        val ms = when {
-            !connected || recovering || waiting || missing -> 0
-            auto -> value.selectedAverageMs
-            else -> savedLatency
-        }
+        val activeId = if (auto) value.selectedId else DataStore.selectedProxy
+        val ms = if (!connected || recovering || waiting || missing) 0 else
+            ProfileLatency(connected, value, app.qthrone.mobile.ui.test.TestSessionClient.state.value)
+                .forProfile(activeId, if (relayProfileId == activeId) savedLatency else 0)
         ping?.text = if (ms > 0) "$ms мс" else ""
         ping?.contentDescription = if (ms <= 0) null else if (auto) "Средний пинг $ms мс" else "Последняя проверка $ms мс"
-        ping?.setTextColor(when {
-            ms <= 100 -> green
-            ms <= 300 -> if (MobilePalette.light) 0xff905200.toInt() else 0xffffce59.toInt()
-            else -> PowerOrbit.Mode.FAILED.color
-        })
+        if (ms > 0) ping?.setTextColor(app.qthrone.mobile.database.ProxyEntity(latency = ms).latencyColor())
         if (!connected || auto) profileRefreshKey = Long.MIN_VALUE
         ping?.apply {
             visibility = if (ms > 0) View.VISIBLE else View.GONE
