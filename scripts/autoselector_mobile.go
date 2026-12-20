@@ -1,12 +1,23 @@
 package group
 
-import "time"
+import (
+	"context"
+	"errors"
+	"net"
+	"time"
+)
+
+// Local cancellation or closing a socket during handover says nothing about
+// peer health. Keep counting remote resets, refusals and deadline failures.
+func canceledLocalDial(err error) bool {
+	return errors.Is(err, context.Canceled) || errors.Is(err, net.ErrClosed)
+}
 
 // All state is protected by AutoSelector.access. Only compare live samples from
 // the same round. A restored average, a dial and an interface outage are not votes.
 type mobileChoice struct {
 	primary, automatic            string
-	manual, compared              bool
+	manual                        bool
 	challenger                    string
 	since, last, changed, checked time.Time
 }
@@ -25,22 +36,20 @@ func (m *mobileChoice) prefer(tag string, current, other time.Duration, failed b
 		m.reset()
 		return false
 	}
-	initial := !m.compared
-	m.compared = true
-	if !failed && !initial {
+	// A cold start measures setup latency as well as network RTT. The first
+	// successful round starts a streak, just like any subsequent round.
+	if !failed {
 		if current-other < 80*time.Millisecond || other > current*3/4 {
 			m.reset()
 			return false
 		}
-		if m.challenger != tag || now.Sub(m.last) > 40*time.Second {
+		if m.challenger != tag || now.Before(m.last) || now.Sub(m.last) > 40*time.Second {
 			m.challenger, m.since = tag, now
 		}
 		m.last = now
-		if now.Sub(m.since) < time.Minute || now.Sub(m.changed) < 5*time.Minute {
+		if now.Sub(m.since) < time.Minute || (!m.changed.IsZero() && now.Sub(m.changed) < 5*time.Minute) {
 			return false
 		}
-	} else if !failed && other >= current {
-		return false
 	}
 	m.reset()
 	m.changed = now

@@ -15,7 +15,7 @@ import javax.crypto.spec.SecretKeySpec
 
 /**
  * MRTT 1.3: TURN of a bound VK or MAX account, the client's own (the account lab) or the server owner's (a server
- * binding over MDTT). Links and modes follow the MRTT app (LegacyMrttLink, TurnBindings, TunnelManager) and the
+ * binding over pinned HTTPS or MDTT). Links and modes follow the MRTT app (LegacyMrttLink, TurnBindings, TunnelManager) and the
  * desktop's mrtt.cpp. A link imports with no account; one with server access uses the server's account.
  */
 class Mrtt:Qwdtt() {
@@ -31,12 +31,23 @@ class Mrtt:Qwdtt() {
         provider=="vk" -> app.qthrone.mobile.bg.carrier.VkRelayAccount.cachedAccessTokenForAutoJs()!=null
         else -> false
     }
-    /** The link's server access (sa): pin, bp, prov, dns, dk. With dns and dk the server's account can serve this profile. */
+    /** The link's server access (sa): pin, bp, prov, dns, dk. An explicit server selection may use pinned HTTPS without MDTT. */
     var serverAccess=""
     /** A v3 link's server binding (ProfileTurnBindings JSON), as the app stores it. */
     var binding=""
     /** The server binding when the link has one; otherwise, or when switched off, the client's own account. */
     var useServer=true
+    var modeChosenLocally=false
+
+    fun retainLocalMode(old: Mrtt) {
+        if (!old.modeChosenLocally || old.server != server || old.serverPort != serverPort) return
+        val bound = old.useServer && old.hasServerBinding() && old.provider != "teams"
+        if (bound && (!hasServerBinding() || runCatching { serverBinding(old.provider) }.isFailure)) return
+        if (!bound && old.provider !in listOf("vk", "teams")) return
+        provider = old.provider
+        useServer = bound
+        modeChosenLocally = true
+    }
     var clientPort=9000
     var turnTransport="udp"
     var srtpMode="auto"
@@ -57,6 +68,7 @@ class Mrtt:Qwdtt() {
         val saved=jsonObject(binding)
         val access=jsonObject(serverAccess)
         if(binding.isNotEmpty() && saved==null) return false
+        modeChosenLocally=obj.contains("local_mode") && obj.bool("local_mode")
         useServer=when {
             obj.contains("use_server") -> obj.bool("use_server")
             saved?.contains("server_selected")==true -> saved.bool("server_selected")
@@ -88,9 +100,11 @@ class Mrtt:Qwdtt() {
     override fun exportToJson()=jsonObjectOf("type" to "mrtt","tag" to name,"server" to server,"server_port" to serverPort,"password" to password,
         "provider" to provider,"server_access" to serverAccess,"binding" to binding,"use_server" to useServer,"workers" to workers,
         "client_port" to clientPort,"diag_key" to diagKey,"turn_transport" to turnTransport,"srtp_mode" to srtpMode,
-        "custom_turn_ips" to customTurnIps,"device_id" to deviceId)
+        "custom_turn_ips" to customTurnIps,"device_id" to deviceId).also {
+            if (modeChosenLocally) it["local_mode"]=true
+        }
 
-    override fun exportIdentity()=exportToJson().also { for(key in listOf("tag","workers","use_server","provider","device_id")) it.remove(key) }
+    override fun exportIdentity()=exportToJson().also { for(key in listOf("tag","workers","use_server","provider","device_id","local_mode")) it.remove(key) }
 
     /** LegacyMrttLink.shareProfile of the app. */
     override fun exportToLink():String {
@@ -122,7 +136,7 @@ class Mrtt:Qwdtt() {
         val access=jsonObject(serverAccess) ?: return false
         // An explicit server assignment must not silently request personal VK credentials
         // when an administrator omitted MDTT. serverBinding explains the missing setup.
-        return access.bool("server_selected") || (access.string("dk").isNotEmpty() && access.string("dns").isNotEmpty())
+        return access.bool("server_selected") || access.string("dk").isNotEmpty() || access.string("dns").isNotEmpty()
     }
 
     /** TurnBindings.forProfile of the app: the link's binding for [wanted], else one derived from the config password. */
@@ -139,10 +153,12 @@ class Mrtt:Qwdtt() {
             grant=jsonObjectOf("provider" to wanted,"peer" to peer,"url" to "https://${Hosts.displayAddress(server,apiPort)}/api/turn-binding",
                 "grant" to bindingGrant(wanted,password),"workers" to MAX_WORKERS,"pin" to access.string("pin"),"dns" to access.string("dns"),"dk" to access.string("dk"))
         }
-        check(validGrant(grant,peer)) { "У привязки другой адрес или порт подключения." }
-        check(grant.string("dns").isNotEmpty() && grant.string("dk").isNotEmpty()) {
-            "Серверная привязка работает через MDTT. Попросите у владельца сервера новую ссылку на конфиг."
+        check(grant.string("peer")==peer) { "У привязки другой адрес или порт подключения." }
+        check(grant.string("dns").isEmpty()==grant.string("dk").isEmpty()) {
+            "Неполные параметры MDTT. Обновите ссылку профиля."
         }
+        check(grant.string("pin").isNotEmpty()) { "В ссылке нет отпечатка сертификата сервера." }
+        check(validGrant(grant,peer)) { "Проверьте параметры серверной привязки и отпечаток сертификата." }
         return grant
     }
 
@@ -162,7 +178,7 @@ class Mrtt:Qwdtt() {
             config["binding"]=jsonObjectOf("provider" to grant.string("provider"),"url" to grant.string("url"),"grant" to grant.string("grant"),
                 "pin" to grant.string("pin"),"dns" to grant.string("dns"),"dk" to grant.string("dk"))
         } else config["turn_account"]=turnAccount ?: throw IllegalArgumentException(
-            if(provider=="max") "MRTT MAX требует ссылку с серверной привязкой MDTT" else "MRTT: войдите в VK в настройках")
+            if(provider=="max") "MRTT MAX требует ссылку с серверной привязкой" else "MRTT: войдите в VK в настройках")
         config["workers"]=workers.coerceIn(1,limit.coerceIn(1,MAX_WORKERS))
         return config
     }
@@ -201,7 +217,9 @@ class Mrtt:Qwdtt() {
             return b.string("provider") in listOf("vk","max") && b.string("peer")==peer && url.scheme=="https" && !url.host.isNullOrEmpty() &&
                 url.rawUserInfo==null && url.path=="/api/turn-binding" && url.rawQuery==null && url.rawFragment==null &&
                 GRANT.matches(b.string("grant")) &&
-                (pin.isEmpty() || (pin.startsWith("sha256/") && Base64Strict.decode(pin.substring(7))?.size==32)) &&
+                (pin.isEmpty() || (pin.startsWith("sha256/") && Base64Strict.decode(pin.substring(7))?.let {
+                    it.size==32 && Base64Strict.encode(it,urlSafe=false,padding=true)==pin.substring(7)
+                }==true)) &&
                 (dns.isEmpty() || (dns.length<=120 && DNS_DOMAIN.matches(dns) && DNS_KEY.matches(b.string("dk")))) &&
                 workers in 1..MAX_WORKERS
         }

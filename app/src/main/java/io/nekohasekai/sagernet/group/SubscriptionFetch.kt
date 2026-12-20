@@ -5,6 +5,7 @@ import app.qthrone.mobile.R
 import app.qthrone.mobile.database.DataStore
 import app.qthrone.mobile.database.SubUserInfo
 import app.qthrone.mobile.ktx.HttpGetOptions
+import app.qthrone.mobile.ktx.HttpGetResponse
 import app.qthrone.mobile.ktx.Logs
 import app.qthrone.mobile.ktx.app
 import app.qthrone.mobile.ktx.appRequestsViaProxy
@@ -20,8 +21,8 @@ object SubscriptionFetch {
     /** kMaxSubscriptionBytes (GroupUpdater.cpp:24). */
     const val MAX_BYTES = 64L * 1024 * 1024
 
-    /** The body of an HTTP error status is logged up to this size. */
-    private const val MAX_LOGGED_BODY = 4096
+    internal fun afterProxyRetry(primary: HttpGetResponse, retry: HttpGetResponse): HttpGetResponse =
+        if (retry.ok || retry.statusCode != null) retry else primary
 
     /** [error] is null on success; [subInfo] is what the headers and the body's head said ([SubscriptionMetadata]). */
     class Result(@JvmField val body: String, @JvmField val subInfo: SubUserInfo, @JvmField val error: String?, val routing: String = "")
@@ -30,7 +31,7 @@ object SubscriptionFetch {
         Logs.i(">>>>>>>> " + app.getString(R.string.subs_requesting, name))
         val result = if (url.startsWith("content://", ignoreCase = true)) readContent(url) else request(url, identity)
         if (result.error != null) {
-            Logs.w("<<<<<<<< " + app.getString(R.string.subs_request_error, name, result.error + "\n" + result.body))
+            Logs.w("<<<<<<<< " + app.getString(R.string.subs_request_error, name, result.error))
             return Result("", SubUserInfo(), result.error)
         }
         Logs.i("<<<<<<<< " + app.getString(R.string.subs_request_finished, name))
@@ -46,12 +47,16 @@ object SubscriptionFetch {
             !appRequestsViaProxy() && serviceConnected() && !DataStore.mixedInboundDisabled
         ) {
             // Repeat through the running VPN when Android's default socket cannot reach the first-party feed.
-            httpGet(url, HttpGetOptions(userAgent = identity.userAgent, headers = headers, maxBytes = MAX_BYTES, useProxy = true))
-                .takeIf { it.ok } ?: primary
+            afterProxyRetry(primary, httpGet(url, HttpGetOptions(
+                userAgent = identity.userAgent, headers = headers, maxBytes = MAX_BYTES, useProxy = true
+            )))
         } else primary
         if (!response.ok) {
-            val body = String(response.data, 0, minOf(response.data.size, MAX_LOGGED_BODY), Charsets.UTF_8)
-            return Result(body, SubUserInfo(), response.error)
+            val message = when (response.statusCode) {
+                404, 410 -> app.getString(R.string.subs_link_not_found, response.statusCode)
+                else -> response.error
+            }
+            return Result("", SubUserInfo(), message)
         }
         val body = String(response.data, Charsets.UTF_8)
         return Result(body, SubscriptionMetadata.read(response::header, body), null, response.header("routing"))

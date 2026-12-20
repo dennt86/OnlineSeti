@@ -7,6 +7,19 @@ import org.json.JSONObject
 import java.io.File
 import java.util.UUID
 
+// A transport can be ready before the service confirms traffic through the tunnel.
+internal fun connectionProgress(snapshot: NativeConnectionStatus.Snapshot?, profileId: Long): String =
+    when (snapshot?.takeIf { it.profileId == profileId }?.stage) {
+        NativeConnectionStage.AUTHORIZING -> "Проверяем доступ…"
+        NativeConnectionStage.CAPTCHA -> "Ожидаем решения капчи…"
+        NativeConnectionStage.WAITING_VK -> "Ждём ответа VK…"
+        NativeConnectionStage.VK_RESET -> "Связь с VK сброшена. Повторяем…"
+        NativeConnectionStage.CONNECTING -> "Создаём туннель…"
+        NativeConnectionStage.CONNECTED -> "Проверяем передачу данных…"
+        NativeConnectionStage.RECONNECTING -> "Восстанавливаем соединение…"
+        NativeConnectionStage.PREPARING, null -> "Подготовка подключения…"
+    }
+
 /** Small private snapshot for a newly resumed UI; updates also arrive via a signature-protected broadcast. */
 internal object NativeConnectionStatus {
     data class Snapshot(val profileId: Long, val stage: NativeConnectionStage)

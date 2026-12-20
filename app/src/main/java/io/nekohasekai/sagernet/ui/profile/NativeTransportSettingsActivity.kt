@@ -240,6 +240,10 @@ class NativeTransportSettingsActivity : ProfileSettingsActivity<Outbound>() {
         if(type=="mrtt") result["tag"]=result.string("name")
         val candidate = OutboundFactory.newByType(type)
         require(candidate.parseFromJson(result)) { "Проверьте параметры профиля" }
+        if (this is app.qthrone.mobile.outbound.types.Mrtt && candidate is app.qthrone.mobile.outbound.types.Mrtt &&
+            (provider != candidate.provider || useServer != candidate.useServer)) {
+            result["local_mode"] = true
+        }
         if(candidate is app.qthrone.mobile.outbound.types.Mrtt && candidate.provider=="vk" &&
             !(candidate.useServer && candidate.hasServerBinding())) {
             candidate.turnAccount=app.qthrone.mobile.outbound.json.jsonObjectOf("provider" to "vk","token" to "validation")
@@ -264,7 +268,7 @@ class NativeTransportSettingsActivity : ProfileSettingsActivity<Outbound>() {
             "device_id" to "Идентификатор устройства", "vk_anon_path" to "Авторизация VK", "captcha_mode" to "Режим капчи",
             "secret" to "Секрет", "context" to "Контекст", "codec" to "Кодек",
             "negotiate" to "Согласование транспорта", "transports" to "Транспорты (JSON)",
-            "use_server" to "Серверная привязка MDTT", "turn_transport" to "Транспорт TURN", "srtp_mode" to "Режим SRTP", "provider" to "Сервис", "transport" to "Транспорт", "room" to "Комната / ссылка",
+            "use_server" to "Серверная привязка (HTTPS или MDTT)", "turn_transport" to "Транспорт TURN", "srtp_mode" to "Режим SRTP", "provider" to "Сервис", "transport" to "Транспорт", "room" to "Комната / ссылка",
             "key" to "Ключ (64 HEX)", "token" to "Токен сервиса", "channel" to "Канал комнаты", "dns" to "DNS",
             "vp8-fps" to "VP8: кадров/с", "vp8-batch" to "VP8: кадров в пакете", "fps" to "SEI: кадров/с", "batch" to "SEI: кадров в пакете",
             "frag" to "SEI: размер фрагмента", "ack-ms" to "SEI: ожидание ACK, мс", "video-w" to "Видео: ширина", "video-h" to "Видео: высота",
@@ -294,7 +298,7 @@ class NativeTransportSettingsActivity : ProfileSettingsActivity<Outbound>() {
         val captions=mapOf("backend_type" to listOf("SOCKS5","SSH","Shadowsocks"),"record_type" to app.qthrone.mobile.outbound.types.DnsTunnel.RECORD_TYPES.map { it.uppercase() },
             "congestion_control" to listOf("BBR","DCUBIC"),"encryption" to listOf("Нет","XOR","ChaCha20","AES-128-GCM","AES-192-GCM","AES-256-GCM"),"hash_source" to listOf("Вручную","Авто"),"mode" to listOf("RAW","WG"),"turn_tcp" to listOf("UDP","TCP"),
             "vk_auth_mode" to listOf("По хешам","Auto JS (аккаунт VK)","VK Teams без аккаунта"),"vk_anon_path" to listOf("Звонок VK","Капча"),"captcha_mode" to listOf("Автоматически, с переходом в браузер","Окно браузера","Автоматически"),
-            "provider" to (if(mrtt!=null) listOf("VK","VK Teams без аккаунта","MAX через MDTT") else listOf("Jitsi","Телемост","WBStream")),"obfs" to listOf("Аудио","Видео"))
+            "provider" to (if(mrtt!=null) listOf("VK","VK Teams без аккаунта","MAX через сервер") else listOf("Jitsi","Телемост","WBStream")),"obfs" to listOf("Аудио","Видео"))
         val editors=linkedMapOf<String,Preference>()
         val checkButton=Preference(requireContext()).apply {
             title="Проверить хеши";isPersistent=false;setIcon(R.drawable.ic_mobile_hash)

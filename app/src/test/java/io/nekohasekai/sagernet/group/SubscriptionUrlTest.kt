@@ -1,6 +1,7 @@
 package app.qthrone.mobile.group
 
 import app.qthrone.mobile.ktx.isNetworkUnavailableBeforeResponse
+import app.qthrone.mobile.ktx.HttpGetResponse
 import app.qthrone.mobile.ui.OnlinesetiLinks
 import java.net.ConnectException
 import java.net.SocketTimeoutException
@@ -11,6 +12,17 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class SubscriptionUrlTest {
+    @Test
+    fun proxyResponseTakesPrecedenceOverInitialNetworkFailure() {
+        val offline = HttpGetResponse(byteArrayOf(), null, "offline", networkUnavailable = true)
+        for (code in listOf(200, 403, 404, 410, 503)) {
+            val reply = HttpGetResponse(byteArrayOf(), null, if (code == 200) "" else "HTTP $code", statusCode = code)
+            assertEquals(reply, SubscriptionFetch.afterProxyRetry(offline, reply))
+        }
+        val noProxy = HttpGetResponse(byteArrayOf(), null, "proxy unavailable")
+        assertEquals(offline, SubscriptionFetch.afterProxyRetry(offline, noProxy))
+    }
+
     @Test fun upgradesHttpAndPreservesPathQueryAndFragment() {
         assertEquals(
             "https://example.com/sub?token=abc#profile",

@@ -10,6 +10,42 @@ import app.qthrone.mobile.bg.carrier.*
 
 /** MRTT 1.5 links (LegacyMrttLink of the app), server bindings and the server bundle. */
 class MrttLinkTest {
+    @Test fun v3RefreshKeepsManualChoiceButReplacesServerMaterial() {
+        fun importNode(service: String, selected: Boolean, fingerprint: String, secret: String): Mrtt {
+            val grant = jsonObjectOf("provider" to service, "peer" to "vpn.example.org:46000",
+                "url" to "https://vpn.example.org/api/turn-binding",
+                "grant" to Mrtt.bindingGrant(service,secret), "pin" to fingerprint)
+            val binding = jsonObjectOf("selected" to service, "server_selected" to selected,
+                "bindings" to app.qthrone.mobile.outbound.json.JsonArray.of(grant))
+            val uri = link("connect?v=3&host=vpn.example.org&name=FI&peer=46000&password=p&binding=" + encode(binding.toCompact()))
+            return ProfileImport.parse(Mrtt.encodeSubscription("S",listOf("FI" to uri))).outbounds.single() as Mrtt
+        }
+        val rotated = "sha256/" + "B".repeat(42) + "A="
+        for (service in listOf("vk","max")) {
+            val serverMode = service == "max"
+            val old = importNode(service, !serverMode, pin, "previous").apply {
+                modeChosenLocally = true
+                useServer = serverMode
+                deviceId = "test-phone"
+            }
+            val current = importNode(service, !serverMode, rotated, "current")
+            NativeHashPolicy.preserve(current, listOf(old))
+            val restored = Mrtt().apply { assertTrue(parseFromJson(current.exportToJson())) }
+            assertEquals(serverMode,restored.useServer)
+            assertTrue(restored.modeChosenLocally)
+            assertEquals("test-phone",restored.deviceId)
+            assertEquals(rotated,restored.serverBinding(service).string("pin"))
+            assertEquals(Mrtt.bindingGrant(service,"current"),restored.serverBinding(service).string("grant"))
+            if (serverMode) {
+                val revoked = importNode("vk", false, rotated, "replacement")
+                NativeHashPolicy.preserve(revoked, listOf(restored))
+                assertFalse(revoked.modeChosenLocally)
+                assertEquals("vk", revoked.provider)
+                assertFalse(revoked.useServer)
+            }
+        }
+    }
+
     private val pin = "sha256/" + "A".repeat(43) + "="
     private val key = "0123456789abcdef0123456789abcdef"
     private fun link(plain: String) = Mrtt.SCHEME + Mrtt.encrypt(plain)
@@ -45,7 +81,40 @@ class MrttLinkTest {
         val sa=jsonObjectOf("pin" to pin,"prov" to "vk","server_selected" to true).toCompact()
         val profile=Mrtt().apply { assertTrue(parseFromLink(link("connect?v=2&host=vpn.example.org&peer=46000&password=p&sa="+encode(sa)))) }
         assertTrue(profile.useServer && profile.hasServerBinding())
-        assertTrue(runCatching { profile.serverBinding("vk") }.exceptionOrNull()?.message?.contains("MDTT")==true)
+        assertEquals(pin,profile.serverBinding("vk").string("pin"))
+    }
+
+    @Test fun pinnedHttpsForConnectionAndProbe() {
+        for(service in listOf("vk","max")) for(version in listOf(2,3)) {
+            val data=if(version==2) "sa="+encode(jsonObjectOf("pin" to pin,"prov" to service,"server_selected" to true).toCompact())
+            else "binding="+encode(jsonObjectOf("provider" to service,"pin" to pin,"peer" to "vpn.example.org:46000",
+                "url" to "https://vpn.example.org:56002/api/turn-binding","grant" to Mrtt.bindingGrant(service,"p")).toCompact())
+            val uri=link("connect?v=$version&host=vpn.example.org&peer=46000&password=p&$data")
+            val profile=ProfileImport.parse(Mrtt.encodeSubscription("S",listOf("Home" to uri))).outbounds.single() as Mrtt
+            val copy=Mrtt().apply { assertTrue(parseFromLink(profile.exportToLink())) }
+            assertTrue(copy.availableForSelection())
+            val config=copy.privateConfig(1080,1081,CarrierBridgeCredentials.fresh())
+            val probe=JsonInput.parseObject(NativeSessionPolicy.probeConfig(CarrierKind.MRTT,config.toCompact(),false))
+            for(runtime in listOf(config,probe)) {
+                assertFalse(runtime.contains("turn_account"))
+                val grant=runtime["binding"] as app.qthrone.mobile.outbound.json.JsonObject
+                assertEquals(service,grant.string("provider"))
+                assertEquals(pin,grant.string("pin"))
+                assertEquals("https://vpn.example.org:56002/api/turn-binding",grant.string("url"))
+                assertTrue(grant.string("dns").isEmpty() && grant.string("dk").isEmpty())
+            }
+        }
+    }
+
+    @Test fun invalidServerBindingDoesNotFallBackToPersonalCredentials() {
+        for(sa in listOf(jsonObjectOf("pin" to pin,"dk" to key),jsonObjectOf("pin" to pin,"dns" to "m.example.org"),
+            jsonObjectOf("server_selected" to true),jsonObjectOf("server_selected" to true,"pin" to "sha256/invalid"))) {
+            val p=Mrtt().apply { server="vpn.example.org";password="p";serverAccess=sa.toCompact()
+                turnAccount=jsonObjectOf("provider" to "vk","token" to "fixture") }
+            assertTrue(p.hasServerBinding())
+            assertFalse(p.availableForSelection())
+            assertThrows(IllegalArgumentException::class.java) { p.privateConfig(1080,1081,CarrierBridgeCredentials.fresh()) }
+        }
     }
 
     @Test fun aLinkWithoutMdttRunsOnTheClientsOwnAccount() {

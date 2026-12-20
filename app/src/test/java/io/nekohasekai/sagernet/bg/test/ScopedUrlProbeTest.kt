@@ -5,6 +5,188 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class ScopedUrlProbeTest {
+    @Test fun livePayloadCancelsHungHttpAndDiscardsOldNetworkBytes(): Unit = runBlocking {
+        val uplink = kotlinx.coroutines.flow.MutableStateFlow(0L)
+        var samples = 0
+        var cancelled = false
+        val payload = withTimeout(5000L) {
+            awaitMrttRoute(uplink, totals = {
+                ++samples * 40000L to samples * 1024L
+            }, now = { samples * 1000L }) {
+                uplink.value++
+                try { awaitCancellation() } finally { cancelled = true }
+            }
+        }
+        assertTrue(payload)
+        assertTrue(cancelled)
+        assertEquals(3, samples)
+    }
+
+    @Test fun httpCanFinishWithTrafficAccountingUnavailable(): Unit = runBlocking {
+        val uplink = kotlinx.coroutines.flow.MutableStateFlow(0L)
+        assertFalse(withTimeout(2000L) {
+            awaitMrttRoute(uplink, totals = { null }, now = { 0L }) {}
+        })
+    }
+
+    @Test fun splitRequestAndResponseMustBelongToOneFreshWindow() {
+        val window = MrttTrafficWindow()
+        assertFalse(window.sample(0L to 0L, 0L))
+        assertFalse(window.sample(100L to 1024L, 5000L))
+        assertTrue(window.sample(40000L to 1024L, 11000L))
+        // The first sample expires, but the last two are only five seconds apart.
+        assertTrue(window.sample(80000L to 2048L, 16000L))
+        assertFalse(window.sample(0L to 0L, 17000L))
+        assertFalse(window.sample(10L to 1024L, 18000L))
+        assertFalse(window.sample(null, 19000L))
+        assertFalse(window.sample(50000L to 1024L, 20000L))
+        assertFalse(window.sample(100000L to 2048L, 35001L))
+        window.reset()
+        assertFalse(window.sample(150000L to 4096L, 36000L))
+    }
+
+    @Test fun confirmOnWorkingProtocolEvenWhenOtherProtocolFails(): Unit = runBlocking {
+        val target = "http://www.google.com/generate_204"
+        for (httpsOnly in listOf(false, true)) {
+            val readiness = MrttReadinessProbe()
+            val attempts = mutableListOf<Boolean>()
+            awaitMrttTraffic(pause = {}, confirm = true) {
+                readiness.check(target) {
+                    val https = it.startsWith("https:")
+                    attempts.add(https)
+                    check(attempts.size <= 3)
+                    if (httpsOnly && !https) throw ProbeDeadlineExceeded()
+                    https == httpsOnly
+                }
+            }
+            assertEquals(if (httpsOnly) listOf(false, true, true) else listOf(false, false), attempts)
+            readiness.reset()
+            assertFalse(readiness.check(target) { assertEquals(target, it); false })
+            assertTrue(readiness.check(target) { it.startsWith("https:") })
+        }
+    }
+
+    @Test fun restoredUplinkWakesRetryAndRequiresFreshEvidence(): Unit = runBlocking {
+        val uplink = kotlinx.coroutines.flow.MutableStateFlow(0L)
+        var probes = 0
+        var resets = 0
+        val job = launch(start = CoroutineStart.UNDISPATCHED) {
+            awaitMrttTraffic(confirm = true, uplink = uplink, reset = { resets++ },
+                payload = { probes == 3 }) {
+                probes++
+                true
+            }
+        }
+        assertEquals(1, probes)
+        uplink.value++
+        yield()
+        assertEquals(2, probes)
+        assertTrue(job.isActive)
+        uplink.value++
+        withTimeout(900L) { job.join() }
+        assertEquals(2, resets)
+        assertEquals(3, probes)
+    }
+
+    @Test fun responseFromOldNetworkDoesNotConfirmNewNetwork(): Unit = runBlocking {
+        val uplink = kotlinx.coroutines.flow.MutableStateFlow(0L)
+        var probes = 0
+        var samples = 0
+        awaitMrttTraffic(uplink = uplink, payload = { samples++; true }) {
+            if (++probes == 1) uplink.value++
+            true
+        }
+        assertEquals(2, probes)
+        assertEquals(1, samples)
+    }
+
+    @Test fun onlyFreshBidirectionalPayloadConfirmsTheProxy(): Unit = runBlocking {
+        val before = 100000L to 5000L
+        assertFalse(mrttPayloadReceived(null, before))
+        assertFalse(mrttPayloadReceived(before, before))
+        assertFalse(mrttPayloadReceived(before, 200000L to 5000L))
+        assertFalse(mrttPayloadReceived(before, 100300L to 9000L))
+        assertFalse(mrttPayloadReceived(before, 0L to 0L))
+        awaitMrttTraffic(pause = { fail("Active proxy should not be restarted") },
+            confirm = true, payload = { mrttPayloadReceived(before, 140000L to 6000L) }) {
+            throw ProbeDeadlineExceeded()
+        }
+    }
+
+    @Test fun onlyDefaultProbeCanChangeProtocol() {
+        val default = "http://www.google.com/generate_204"
+        assertEquals(default, mrttCheckUrl(default, false))
+        assertEquals("https://www.google.com/generate_204", mrttCheckUrl(default, true))
+        val custom = "http://check.invalid/status"
+        assertEquals(custom, mrttCheckUrl(custom, true))
+    }
+
+    @Test fun handoverNeedsTwoConsecutiveResponses(): Unit = runBlocking {
+        val results = listOf(true, false, true, true).iterator()
+        awaitMrttTraffic({}, confirm = true) { results.next() }
+        assertFalse(results.hasNext())
+    }
+
+    @Test fun diagnosticWaitsForSilentStreamReplacement(): Unit = runBlocking {
+        var clock = 0L
+        val starts = mutableListOf<Long>()
+        val latency = measureMrttTraffic({ clock += it }, { clock }) {
+            starts.add(clock)
+            if (clock < 15000) {
+                clock += 5000
+                throw ProbeDeadlineExceeded()
+            }
+            ProbeResult(0, latency = 331)
+        }
+        assertEquals(listOf(0L, 6000L, 17000L), starts)
+        assertEquals(331, latency)
+    }
+
+    @Test fun diagnosticAbortsOnNetworkChange(): Unit = runBlocking {
+        var calls = 0
+        val failure = runCatching {
+            measureMrttTraffic({}) { calls++; error("Network changed") }
+        }.exceptionOrNull()
+        assertEquals("Network changed", failure?.message)
+        assertEquals(1, calls)
+    }
+
+    @Test fun diagnosticStopsOnSuccessAndReportsRealLatency(): Unit = runBlocking {
+        var calls = 0
+        val latency = measureMrttTraffic({}) { retry ->
+            assertEquals(calls > 0, retry)
+            if (++calls == 1) ProbeResult(0, error = "code=5") else ProbeResult(0, latency = 192)
+        }
+        assertEquals(192, latency)
+        assertEquals(2, calls)
+        calls = 0
+        val failure = runCatching {
+            measureMrttTraffic({}) { calls++; ProbeResult(0, error = "code=5") }
+        }.exceptionOrNull()
+        assertEquals("code=5", failure?.message)
+        assertEquals(3, calls)
+    }
+
+    @Test fun mrttWaitsForTrafficAndCapsBackoff(): Unit = runBlocking {
+        val waits = mutableListOf<Long>()
+        var attempts = 0
+        awaitMrttTraffic({ waits.add(it) }) {
+            if (++attempts == 1) throw ProbeDeadlineExceeded()
+            attempts == 8
+        }
+        assertEquals(listOf(1000L,2000L,4000L,8000L,16000L,30000L,30000L), waits)
+        assertTrue("mrtt" in UrlTestRunner.NATIVE_TYPES)
+    }
+
+    @Test fun mrttStopCancelsRetries(): Unit = runBlocking {
+        var count = 0
+        val job = launch(start = CoroutineStart.UNDISPATCHED) {
+            awaitMrttTraffic { count++; false }
+        }
+        job.cancelAndJoin()
+        assertEquals(1, count)
+    }
+
     @Test fun missingCallbackTimesOutOnlyItsOwnProbeAndAllowsRepeats(): Unit = runBlocking {
         var closed = 0
         val neighbour = CompletableDeferred<Unit>()

@@ -51,6 +51,9 @@ def patch(core: Path):
         '\th.probes++\n\th.lastProbe = at\n\tif value == rttFailed {\n\t\th.consecutiveProbeFailures++\n\t} else if value != rttUntested {\n\t\th.consecutiveProbeFailures = 0\n\t\th.lastOK = at\n\t}\n')
 
     selector = target / "protocol" / "group" / "autoselector.go"
+    dial_result = 'func (s *AutoSelector) noteDialResult(detour adapter.Outbound, network string, err error) {\n'
+    replace_once(selector, dial_result, dial_result +
+        '\tif err != nil && canceledLocalDial(err) { return }\n')
     replace_once(selector,
         '\ts.restoreWarm(options.Warm, time.Now())\n',
         '\ts.restoreWarm(options.Warm, time.Now())\n\t// Restored health informs ranking, but warm samples are not consecutive live probe failures.\n\tfor _, health := range s.members {\n\t\thealth.consecutiveProbeFailures = 0\n\t}\n')

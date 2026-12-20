@@ -2,7 +2,24 @@ package app.qthrone.mobile.bg.carrier
 
 import app.qthrone.mobile.outbound.json.JsonInput
 
+// Single native output reader. Diagnostic summaries repeat the same error and
+// must not count as additional attempts.
+internal class VkStartupAttempts {
+    @Volatile private var resets = 0
+    val repeatedReset get() = resets >= 3
+
+    fun observe(line: String) {
+        if (!line.contains("[ГРУППА #")) return
+        if (line.contains("Ошибка кредов:")) {
+            resets = if (line.contains("Calls messages.getCallToken: request failed [reset]")) resets + 1 else 0
+        } else if (line.contains("Креды OK,")) resets = 0
+    }
+}
+
 internal object NativeSessionPolicy {
+    fun retryHandover(handover: Boolean, failure: Throwable): Boolean =
+        handover && failure is CarrierStartupTimeout && failure.kind == CarrierKind.MRTT && !failure.repeatedVkReset
+
     /** A broken WDTT Plus member must not prevent an auto-selector from starting its other profiles. */
     fun isOptionalAutoSelectorCarrier(autoSelector:Boolean,kind:CarrierKind):Boolean =
         autoSelector && kind in listOf(CarrierKind.WDTTPLUS, CarrierKind.MRTT)
@@ -65,6 +82,12 @@ internal object NativeSessionPolicy {
             a.string("peer")==b.string("peer") && a.string("device_id")==b.string("device_id")
     }
     fun startupFailure(line:String):String? = when {
+        line.contains("к этому конфигу не привязан аккаунт VK") ->
+            "MRTT не получил доступ к серверному аккаунту VK. Обновите подписку или обратитесь к администратору сервера."
+        line.contains("к этому конфигу не привязан аккаунт MAX") ->
+            "MRTT не получил доступ к серверному аккаунту MAX. Обновите подписку или обратитесь к администратору сервера."
+        line.contains("MAX отклонил сессию привязки") ->
+            "Администратору сервера нужно повторно привязать аккаунт MAX для MRTT."
         line.contains("VK account token is missing",ignoreCase=true) ->
             "Нет подтверждённого VK-входа для WDTT Plus. Откройте Настройки → VK-релей и подтвердите вход"
         line.contains("[VK JS] Не удалось создать звонок аккаунта",ignoreCase=true) ->

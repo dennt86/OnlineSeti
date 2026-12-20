@@ -1,10 +1,58 @@
 package app.qthrone.mobile.bg.carrier
 
 import app.qthrone.mobile.outbound.types.Qwdtt
+import app.qthrone.mobile.outbound.types.Mrtt
 import org.junit.Assert.*
 import org.junit.Test
 
 class NativeHashPolicyTest {
+    @Test fun mrttNameReuseNeverTransfersAnotherEndpointsDevice() {
+        fun node(host: String, title: String, id: String) = Mrtt().apply {
+            server = host
+            name = title
+            deviceId = id
+            password = "fixture"
+        }
+        val wrong = node("192.0.2.1", "FI", "wrong")
+        val right = node("192.0.2.2", "Old FI", "right").apply {
+            provider = "teams"
+            modeChosenLocally = true
+        }
+        val incoming = node("192.0.2.2", "FI", "fresh")
+        NativeHashPolicy.preserve(incoming, listOf(wrong))
+        assertEquals("fresh", incoming.deviceId)
+        NativeHashPolicy.preserve(incoming, listOf(wrong, right))
+        assertEquals("right", incoming.deviceId)
+        assertEquals("teams", incoming.provider)
+        val changedPort = node("192.0.2.2", "Old FI", "fresh").apply { serverPort++ }
+        NativeHashPolicy.preserve(changedPort, listOf(right))
+        assertEquals("fresh", changedPort.deviceId)
+    }
+
+    @Test fun mrttLocalChoiceSurvivesOnlyOnTheSameEndpoint() {
+        fun node() = Mrtt().apply { server="192.0.2.1"; name="test"; password="new"; workers=3 }
+        val old=node().apply {
+            password="old"; provider="teams"; useServer=false; modeChosenLocally=true
+        }
+        val saved=Mrtt()
+        assertTrue(saved.parseFromJson(old.exportToJson()))
+        val incoming=node()
+        NativeHashPolicy.preserve(incoming,listOf(saved))
+        assertEquals("teams",incoming.provider)
+        assertFalse(incoming.useServer)
+        assertEquals("new",incoming.password)
+        assertEquals(3,incoming.workers)
+        assertTrue(incoming.modeChosenLocally)
+        val other=node().apply { server="192.0.2.2" }
+        NativeHashPolicy.preserve(other,listOf(saved))
+        assertEquals("vk",other.provider)
+        saved.modeChosenLocally=false
+        assertEquals("vk",node().apply { retainLocalMode(saved) }.provider)
+        saved.modeChosenLocally=true
+        saved.provider="max"
+        assertEquals("vk",node().apply { retainLocalMode(saved) }.provider)
+    }
+
     @Test fun workerCeilingFollowsTheResultingHashCountWithoutResettingToNine() {
         assertEquals(81,NativeHashPolicy.preservedWorkers(108,108,81))
         assertEquals(108,NativeHashPolicy.preservedWorkers(81,81,108))

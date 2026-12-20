@@ -1,6 +1,7 @@
 package app.qthrone.mobile.bg.carrier
 
 import app.qthrone.mobile.outbound.types.Qwdtt
+import app.qthrone.mobile.outbound.types.Mrtt
 
 object NativeHashPolicy {
     fun subscriptionIdentity(profile: Qwdtt): String = profile.exportIdentity().also {
@@ -10,6 +11,21 @@ object NativeHashPolicy {
     fun defaultDeviceId(hwid: String): String = java.util.UUID.nameUUIDFromBytes(
         ("qThrone-native:"+hwid).toByteArray(Charsets.UTF_8)).toString()
     fun preserve(incoming: Qwdtt, previous: List<Qwdtt>) {
+        if (incoming is Mrtt) {
+            incoming.modeChosenLocally = false
+            val peers = previous.filterIsInstance<Mrtt>().filter {
+                it.server == incoming.server && it.serverPort == incoming.serverPort
+            }
+            val exact = peers.filter { it.password == incoming.password }
+            val candidates = exact.ifEmpty { peers }
+            val old = exact.singleOrNull() ?: candidates.singleOrNull {
+                incoming.name.isNotBlank() && it.name == incoming.name
+            } ?: return
+            incoming.deviceId = old.deviceId
+            incoming.deviceIdProvided = true
+            incoming.retainLocalMode(old)
+            return
+        }
         val sameType = previous.filter { it.type == incoming.type }
         val named = if(incoming.name.isNotBlank()) sameType.filter { it.name == incoming.name } else emptyList()
         val matches = if(named.size == 1) named else sameType.filter {
@@ -19,10 +35,6 @@ object NativeHashPolicy {
             incoming.deviceId=it.deviceId
             if (incoming.type == "wdttplus") incoming.vkAuthMode = it.vkAuthMode
             incoming.deviceIdProvided=true
-            if(incoming is app.qthrone.mobile.outbound.types.Mrtt) {
-                // Keep the device identity, but respect account choices and worker limits from the panel.
-                return
-            }
             incoming.hashSource = it.hashSource; incoming.hashSourceChosen = true
             // The subscription owns its leading slots; local trailing slots survive until replaced.
             if (it.hashSource == "manual") incoming.hashes = mergeSlots(incoming.hashes,it.hashes,

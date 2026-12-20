@@ -31,7 +31,7 @@ internal class UrlTestRunner(session: TestSession) : LatencySweep(session) {
     override suspend fun run(profiles:List<ProxyEntity>) = coroutineScope {
         val (all,regular)=profiles.partition { it.type in NATIVE_TYPES }
         // Native VK-backed transports share one budget, so a sweep stays below VK's limits.
-        val (vk,native)=all.partition { it.type in listOf("qwdtt","wdttplus") }
+        val (vk,native)=all.partition { it.type in VK_TYPES }
         launch { super.run(regular) }
         launch {
             runIndependentProbes(vk,MAX_PARALLEL_PROBES,{ session.cancelled },{ (it.outbound as? Qwdtt)?.probeSessionKey() }) { profile ->
@@ -103,7 +103,8 @@ internal class UrlTestRunner(session: TestSession) : LatencySweep(session) {
             session.reportCurrentUrl(ProbeResult(0L, error = ERROR_NOT_RUNNING))
             return
         }
-        val nativeCurrent=ProfileManager.getProfile(running.profileId)?.type in NATIVE_TYPES
+        val type = ProfileManager.getProfile(running.profileId)?.type
+        val nativeCurrent = type in NATIVE_TYPES
         val request = TestRequest().apply {
             testCurrent = true
             url = session.options.url
@@ -125,7 +126,8 @@ internal class UrlTestRunner(session: TestSession) : LatencySweep(session) {
                             Handler({ running.profileId },result::set,done))
                         AutoCloseable { task.cancel() }
                     }
-                    if(result.get().error.isNotEmpty()) return@holding
+                    if(result.get().error.isNotEmpty() && type != "mrtt") return@holding
+                    result.set(ProbeResult(running.profileId, error = ERROR_NO_RESULT))
                 }
                 awaitScopedUrlProbe(urlProbeBudgetMs(1, 1, request.timeoutMs)) { done ->
                     val task = Mobile.startScopedURLTest(
@@ -179,7 +181,26 @@ internal class UrlTestRunner(session: TestSession) : LatencySweep(session) {
         const val ERROR_NOT_RUNNING = "instance is not running"
 
         /** Profiles backed by a native client process instead of a sing-box outbound. */
-        val NATIVE_TYPES = listOf("qwdtt","wdttplus","openflux","olcrtc","dnstt","vaydns","slipstream","masterdns","s3bypass")
+        val VK_TYPES = listOf("qwdtt","wdttplus","mrtt")
+        val NATIVE_TYPES = VK_TYPES + listOf("openflux","olcrtc","dnstt","vaydns","slipstream","masterdns","s3bypass")
+
+        suspend fun probeMrtt(instance: app.qthrone.core.mobile.Instance, target: String): ProbeResult {
+            val request = TestRequest().apply {
+                testCurrent = true
+                url = target
+                timeoutMs = 5000
+                maxConcurrency = 1
+            }
+            val result = AtomicReference<ProbeResult?>()
+            TestTags.holding(listOf(TestTags.CURRENT)) {
+                awaitScopedUrlProbe(8000L) { done ->
+                    val task = Mobile.startScopedURLTest(instance, CoreRuntime.platform, request,
+                        Handler({ 0L }, result::set, done))
+                    AutoCloseable { task.cancel() }
+                }
+            }
+            return result.get() ?: ProbeResult(0L, error = ERROR_NO_RESULT)
+        }
 
         /** Credentials, an automatic VK check and the handshake; the original app allows 20 s without a check. */
         const val QWDTT_PING_TIMEOUT_MS = 60_000L

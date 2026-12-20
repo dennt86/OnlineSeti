@@ -6,6 +6,19 @@ import org.junit.Test
 
 class NetworkRecoveryPolicyTest {
     @Test
+    fun redirectedValidationAllowsOnlyDirectMrttOnUsableMobileRoute() {
+        fun ready(mobile: Boolean = true, internet: Boolean = true, suspended: Boolean = false,
+                  route: Boolean = true, direct: Boolean = true) =
+            NetworkRecoveryPolicy.canProbeMobile(mobile, internet, suspended, true, route, direct)
+        assertTrue(ready())
+        assertFalse(ready(direct = false))
+        assertFalse(ready(mobile = false))
+        assertFalse(ready(internet = false))
+        assertFalse(ready(suspended = true))
+        assertFalse(ready(route = false))
+    }
+
+    @Test
     fun mobileReturnCanProbeWithoutAndroidValidationOnlyWithUsableRoute() {
         fun ready(mobile: Boolean = true, internet: Boolean = true, suspended: Boolean = false,
                   captive: Boolean = false, route: Boolean = true) =

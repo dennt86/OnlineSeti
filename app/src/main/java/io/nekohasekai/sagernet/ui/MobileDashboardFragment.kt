@@ -1,5 +1,8 @@
 package app.qthrone.mobile.ui
 
+import app.qthrone.mobile.bg.carrier.NativeConnectionStatus
+import app.qthrone.mobile.bg.carrier.connectionProgress
+
 import android.content.Intent
 import android.content.Context
 import android.net.ConnectivityManager
@@ -463,11 +466,19 @@ class MobileDashboardFragment : ToolbarFragment() {
         return scroll
     }
 
+    private var connectingStatus: NativeConnectionStatus.Snapshot? = null
+
     override fun onViewCreated(view: View, state: Bundle?) {
         super.onViewCreated(view, state)
         viewLifecycleOwner.lifecycleScope.launch {
             viewLifecycleOwner.repeatOnLifecycle(Lifecycle.State.STARTED) {
-                while (true) { updateConnection(); delay(900) }
+                while (true) {
+                    connectingStatus = if (DataStore.serviceState == BaseService.State.Connecting) {
+                        withContext(Dispatchers.IO) { NativeConnectionStatus.read() }
+                    } else null
+                    updateConnection()
+                    delay(900)
+                }
             }
         }
         viewLifecycleOwner.lifecycleScope.launch {
@@ -591,7 +602,10 @@ class MobileDashboardFragment : ToolbarFragment() {
                                 when {
                                     !DataStore.serviceState.connected -> "VPN отключён. Сначала подключитесь."
                                     reason.contains("not started") -> "Служба VPN ещё не готова. Повторите проверку."
-                                    reason.contains("timeout", true) || reason.contains("deadline") -> "Контрольный адрес не ответил вовремя."
+                                    reason.contains("timeout", true) || reason.contains("deadline") ||
+                                        reason.contains("тайм-аут", true) -> "Контрольный адрес не ответил вовремя."
+                                    reason.contains("socks5", true) && reason.contains("code=5") ->
+                                        "Прокси не смог подключиться к контрольному адресу."
                                     reason.contains("lookup") -> "Ошибка DNS при проверке соединения."
                                     else -> "Ошибка проверки: " + reason.ifBlank { error.javaClass.simpleName }
                                 }
@@ -715,6 +729,8 @@ class MobileDashboardFragment : ToolbarFragment() {
         val duration = formatElapsed((now - DataStore.mobileConnectedAt).coerceAtLeast(0) / 1000)
         elapsed?.text = when {
             recovering -> "Восстанавливаем соединение"
+            state == BaseService.State.Connecting && !auto ->
+                connectionProgress(connectingStatus, DataStore.selectedProxy)
             connected -> "●  " + transport.ifBlank { "VPN" } + if (DataStore.mobileConnectedAt > 0) "  ·  $duration" else ""
             state.started -> "Подождите…"
             else -> "Нажмите, чтобы подключиться"
@@ -882,6 +898,7 @@ class MobileDashboardFragment : ToolbarFragment() {
         relayProfileId = Long.MIN_VALUE
         orbit = null; chart = null; avatar = null; network = null; ping = null; updateDot = null
         powerFrame = null; powerIcon = null; powerCaption = null
+        connectingStatus = null
         trafficText = null; sessionTrafficText = null; upload = null; elapsed = null
         selectedServer = null; networkIcon = null; switchText = null
         availableValue = null; routingValue = null; appRoutingValue = null; appRoutingCard = null

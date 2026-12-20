@@ -1203,7 +1203,8 @@
     <string name="subs_db_error_corrupted">Ошибка базы данных при удалении профилей. Данные могут быть повреждены.</string>
     <string name="subs_db_error_retry">Ошибка базы данных при удалении профилей. Повторите попытку.</string>
     <string name="subs_empty_aborted">В подписке не найдено профилей; ничего не изменено.</string>
-    <string name="subs_http_error">Ошибка передачи %1$s — ответ сервера: %2$s</string>
+    <string name="subs_http_error">Сервер %1$s вернул %2$s</string>
+    <string name="subs_link_not_found">Подписка не найдена (HTTP %1$d). Проверьте ссылку у поставщика. Сохранённые профили остались без изменений.</string>
     <string name="subs_imported">Импортировано профилей: %1$d</string>
     <string name="subs_insecure_redirect">Небезопасный редирект</string>
     <string name="subs_invalid_core_unreachable">Удаление недействительных профилей пропущено: ядро недоступно.</string>

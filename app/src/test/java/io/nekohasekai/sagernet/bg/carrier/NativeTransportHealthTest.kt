@@ -4,6 +4,14 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class NativeTransportHealthTest {
+    @Test fun vkResetIsNotAnAccountErrorAndClearsOnRecovery() {
+        val health = NativeTransportHealth()
+        assertNotEquals(NativeConnectionStage.VK_RESET, health.accept("Calls messages.getCallToken: request failed [dns]"))
+        assertEquals(NativeConnectionStage.VK_RESET, health.accept("Calls messages.getCallToken: request failed [reset]"))
+        assertEquals(NativeConnectionStage.VK_RESET, health.accept("Запрос кредов"))
+        assertEquals(NativeConnectionStage.CONNECTED, health.accept("[MRTT diagnostic] READY"))
+    }
+
     @Test fun onlyStalledInitialHandshakeNeedsRenewal() {
         var now = 0L
         val health = NativeTransportHealth { now }

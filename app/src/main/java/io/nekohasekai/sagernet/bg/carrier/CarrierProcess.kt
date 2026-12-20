@@ -11,6 +11,14 @@ import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
 import kotlin.coroutines.coroutineContext
 
+internal class CarrierStartupTimeout(val kind: CarrierKind, vkCallRequestFailed: Boolean = false, reset: Boolean = false,
+                                     val repeatedVkReset: Boolean = false) :
+    IllegalStateException(if (kind == CarrierKind.MRTT && reset)
+        "MRTT не подключился. Соединение с VK было сброшено. Попробуйте другую сеть."
+    else if (kind == CarrierKind.MRTT && vkCallRequestFailed)
+        "MRTT не подключился. Не удалось связаться с VK Звонками. Проверьте подключение к сети."
+    else "Transport client startup timed out")
+
 enum class CarrierKind(val executable: String, val configFlag: String, val minimumApi: Int) {
     QWDTT("libqwdtt.so", "-config", 24),
     MRTT("libmrtt.so", "-config", 26),
@@ -136,7 +144,7 @@ class CarrierProcess private constructor(private val process: Process, private v
             while(attempt<attempts) {
                 coroutineContext.ensureActive()
                 val remaining=(deadline-System.nanoTime())/1_000_000
-                check(remaining>0) { "Transport client startup timed out" }
+                if (remaining <= 0) throw CarrierStartupTimeout(kind)
                 try {
                     var launchJson=NativeSessionPolicy.rotatedHashes(privateJson,attempt)
                     // Every launch is a new epoch on the server, as in the original app; a retry included.
@@ -251,6 +259,9 @@ class CarrierProcess private constructor(private val process: Process, private v
                         moe.matsuri.nb4a.utils.CoreLog.write("[Info] [${kind.name}] Starting native transport")
                         val mobileCarrier = kind == CarrierKind.WDTTPLUS || kind == CarrierKind.MRTT
                         val interruptedStartup = AtomicBoolean(false)
+                        val vkCallRequestFailed = AtomicBoolean(false)
+                        val vkReset = AtomicBoolean(false)
+                        val vkAttempts = VkStartupAttempts()
                         fun checkStartupFailure() {
                             running.startupFailure.get()?.let {
                                 if (interruptedStartup.get()) throw TransientStartup()
@@ -259,6 +270,11 @@ class CarrierProcess private constructor(private val process: Process, private v
                         }
                         val outputReader=Thread({ runCatching { child.inputStream.bufferedReader().use { input ->
                             input.forEachLine { line ->
+                                if (kind == CarrierKind.MRTT) vkAttempts.observe(line)
+                                if (kind == CarrierKind.MRTT && line.contains("Calls messages.getCallToken: request failed")) {
+                                    vkCallRequestFailed.set(true)
+                                    vkReset.set(line.contains("request failed [reset]"))
+                                }
                                 runCatching { onStatus(running.health.accept(line)) }
                                 running.captcha.accept(line)
                                 if(NativeSessionPolicy.unavailableCall(line)) running.unavailableCall.set(true)
@@ -310,7 +326,8 @@ class CarrierProcess private constructor(private val process: Process, private v
                             checkStartupFailure()
                             delay(100)
                         }
-                        throw IllegalStateException("Transport client startup timed out")
+                        throw CarrierStartupTimeout(kind, vkCallRequestFailed.get(), vkReset.get() || vkAttempts.repeatedReset,
+                            vkAttempts.repeatedReset)
                     } catch (error: Throwable) {
                         owner?.close()
                         config.parentFile?.deleteRecursively()

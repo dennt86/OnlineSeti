@@ -118,6 +118,7 @@ class HttpGetResponse(
     private val headers: Headers?,
     @JvmField val error: String,
     val networkUnavailable: Boolean = false,
+    val statusCode: Int? = null,
 ) {
     val ok: Boolean get() = error.isEmpty()
 
@@ -230,9 +231,9 @@ fun httpGet(url: String, options: HttpGetOptions = HttpGetOptions()): HttpGetRes
                         app.getString(R.string.subs_response_too_large, options.maxBytes / (1024 * 1024)),
                     )
                 val error = if (it.isSuccessful) "" else app.getString(
-                    R.string.subs_http_error, target.toString(), "${it.code} ${it.message}".trim(),
+                    R.string.subs_http_error, target.host, "HTTP ${it.code}",
                 )
-                return HttpGetResponse(body, it.headers, error)
+                return HttpGetResponse(body, it.headers, error, statusCode = it.code)
             }
         }
     } catch (e: Exception) {

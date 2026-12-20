@@ -19,6 +19,7 @@ import app.qthrone.mobile.appwidget.Widgets
 import app.qthrone.mobile.bg.autoselector.AutoSelectorRuntime
 import app.qthrone.mobile.bg.autoselector.AutoSelectorProfiles
 import app.qthrone.mobile.bg.carrier.CarrierPool
+import app.qthrone.mobile.bg.carrier.NativeSessionPolicy
 import app.qthrone.mobile.bg.carrier.CarrierPlan
 import app.qthrone.mobile.bg.carrier.VkAutoJsPolicy
 import app.qthrone.mobile.bg.carrier.VkRelayAccount
@@ -29,6 +30,12 @@ import app.qthrone.mobile.bg.proto.RuleSetDownloadFailedException
 import app.qthrone.mobile.bg.proto.exitsThroughVpn
 import app.qthrone.mobile.bg.proto.urlTestCurrent
 import app.qthrone.mobile.bg.test.TestEngine
+import app.qthrone.mobile.bg.test.UrlTestRunner
+import app.qthrone.mobile.bg.test.awaitMrttTraffic
+import app.qthrone.mobile.bg.test.measureMrttTraffic
+import app.qthrone.mobile.bg.test.mrttCheckUrl
+import app.qthrone.mobile.bg.test.awaitMrttRoute
+import app.qthrone.mobile.bg.test.MrttReadinessProbe
 import app.qthrone.mobile.database.DataStore
 import app.qthrone.mobile.database.ProfileOrder
 import app.qthrone.mobile.database.ProfileManager
@@ -122,6 +129,8 @@ class BaseService {
         val binder = Binder(this)
         var connectingJob: Job? = null
         var networkChangeJob: Job? = null
+        var mrttHandoverProfile: Long? = null
+        val mrttUplink = kotlinx.coroutines.flow.MutableStateFlow(0L)
         var wdttAutoJsAuthJob: Job? = null
 
         fun changeState(s: State, msg: String? = null) {
@@ -238,6 +247,18 @@ class BaseService {
             val proxy = data?.proxy?.takeIf { it.isInitialized() } ?: error("core not started")
             try {
                 return runBlocking {
+                    if (proxy.profile.type == "mrtt") {
+                        val network = SagerNet.underlyingNetwork
+                        fun verifyCurrent() {
+                            check(data?.proxy === proxy && data?.state == State.Connected &&
+                                network == SagerNet.underlyingNetwork) { "Network changed" }
+                        }
+                        val target = DataStore.testUrl
+                        return@runBlocking measureMrttTraffic { retry ->
+                            verifyCurrent()
+                            UrlTestRunner.probeMrtt(proxy.box, mrttCheckUrl(target, retry)).also { verifyCurrent() }
+                        }
+                    }
                     urlTestCurrent(
                         proxy.box, proxy.core, DataStore.testUrl, DataStore.urlTestTimeoutMs,
                         exitsThroughVpn(proxy.profile),
@@ -414,6 +435,7 @@ class BaseService {
          * from the notification or a widget never needs another foreground-service start from the background.
          */
         fun stopRunner(restart: Boolean = false, msg: String? = null, reason: String = "unspecified") {
+            if (!restart) data.mrttHandoverProfile = null
             DataStore.baseService = null
             DataStore.vpnService = null
 
@@ -462,7 +484,7 @@ class BaseService {
                     data.wdttAutoJsAuthJob = null
                     data.networkChangeJob?.cancel()
                     data.networkChangeJob = null
-                    if (connectingJob != null && connectingJob.isActive) {
+                    if (connectingJob != null && !connectingJob.isCompleted) {
                         // Proxy initialization may be waiting in a non-cooperative native call. Never
                         // leave the service in Stopping forever: request cancellation, give it a short
                         // grace period, then close the proxy below to release any pending native work.
@@ -579,6 +601,7 @@ class BaseService {
             // "reset on network change" switch is applied by NativeInterface's monitor callback.
             var observedNetwork=SagerNet.underlyingNetwork
             var observedReady: Boolean? = null
+            var sawReadyNetwork = false
             var uplinkLostAt: Long? = null
             // Seed from Android's current physical default network. This value is recreated on
             // every service restart; leaving it null makes the first callback request another
@@ -611,6 +634,7 @@ class BaseService {
                     suspended = Build.VERSION.SDK_INT >= 28 && !caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_NOT_SUSPENDED),
                     captive = caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_CAPTIVE_PORTAL),
                     defaultRoute = linkProperties?.routes?.any { it.isDefaultRoute } == true,
+                    directMrtt = data.proxy?.profile?.type == "mrtt",
                 ))
                 val uplinkRecovered = NetworkRecoveryPolicy.shouldResetConnections(observedReady, ready)
                 observedReady = ready
@@ -624,9 +648,11 @@ class BaseService {
                     return@start
                 }
                 if (DataStore.waitingForPhysicalNetwork) {
-                    Logs.i("Physical network ready (validated=$validated); resuming protocol selection")
+                    Logs.i("Physical route available (validated=$validated); resuming protocol checks")
                     DataStore.waitingForPhysicalNetwork = false
-                    if (data.state == State.Connecting && data.connectingJob == null) data.changeState(State.Connected)
+                    // MRTT still needs a fresh stream on the replacement network.
+                    if (data.state == State.Connecting && data.connectingJob == null &&
+                        data.proxy?.profile?.type != "mrtt") data.changeState(State.Connected)
                 }
                 if (uplinkRecovered && data.state == State.Connected) {
                     val activeProxy = data.proxy
@@ -636,9 +662,14 @@ class BaseService {
                     }
                 }
                 linkProperties?.also { link ->
+                    val hadReadyNetwork = sawReadyNetwork
+                    sawReadyNetwork = true
                     val previousNetwork=observedNetwork
                     observedNetwork=network
                     SagerNet.underlyingNetwork = network
+                    if (uplinkRecovered || previousNetwork != network) {
+                        data.mrttUplink.value++
+                    }
                     DataStore.vpnService?.updateUnderlyingNetwork()
                     val cellularDefault = WdttPlusNetworkPolicy.isCellularDefault()
                     if (cellularDefault && (uplinkRecovered || (previousNetwork != null && previousNetwork != network))) {
@@ -747,16 +778,24 @@ class BaseService {
                         Logs.d("Network changed: $oldName -> ${link.interfaceName}")
                         upstreamInterfaceName = link.interfaceName
                         if(oldName!=null) {
+                            val owner = data.proxy ?: return@start
                             data.networkChangeJob?.cancel()
                             data.networkChangeJob=CoroutineScope(Dispatchers.Main).launch {
                                 delay(600)
-                                if(data.state==State.Connected && SagerNet.underlyingNetwork==network &&
-                                    data.proxy?.config?.carrierPlans?.isNotEmpty()==true) {
-                                    // The core can rebind its sockets; external TURN/native clients cannot.
-                                    TestEngine.stopAndJoin()
-                                    Logs.i("Underlying network changed; reconnecting native transport")
-                                    SagerNet.reloadService()
-                                }
+                                // TURN can still be waiting for credentials on the previous network.
+                                // A new listener's initial callback must not restart its own startup.
+                                fun current() = data.proxy === owner && DataStore.selectedProxy == owner.profile.id &&
+                                    SagerNet.underlyingNetwork == network && observedReady == true &&
+                                    !DataStore.waitingForPhysicalNetwork &&
+                                    (data.state == State.Connected ||
+                                        (hadReadyNetwork && data.state == State.Connecting &&
+                                            owner.profile.type == "mrtt"))
+                                if (!current() || !owner.hasNativeCarriers()) return@launch
+                                TestEngine.stopAndJoin()
+                                if (!current()) return@launch
+                                Logs.i("Underlying network changed; reconnecting native transport state=${data.state}")
+                                data.mrttHandoverProfile = owner.profile.id.takeIf { owner.profile.type == "mrtt" }
+                                reload()
                             }
                         }
                     }
@@ -909,12 +948,72 @@ class BaseService {
                     }
                     prepareWdttPlusAccount(profile)
                     moe.matsuri.nb4a.utils.CoreLog.write("[Info] Preparing profile ${profile.id}; protocol=${profile.type}; mode=${DataStore.serviceMode}")
-                    proxy.init()
+                    val mrttHandover = data.mrttHandoverProfile == profile.id
+                    data.mrttHandoverProfile = null
+                    try {
+                        // BoxInstance acquires the native carrier while loading its config.
+                        proxy.init()
+                    } catch (failure: Exception) {
+                        if (!NativeSessionPolicy.retryHandover(mrttHandover, failure)) throw failure
+                        ensureActive()
+                        if (supersededStart() || data.state != State.Connecting) return@launch
+                        // The handover flag was consumed before launch. A second timeout
+                        // on the same network follows the normal startup failure path.
+                        stopRunner(true, reason = "mrtt_handover_start_timeout")
+                        return@launch
+                    }
                     moe.matsuri.nb4a.utils.CoreLog.write("[Info] Profile ${profile.id} configuration and assets ready; starting core")
                     DataStore.currentProfile = profile.id
                     DataStore.runningProfiles = proxy.config.involvedProfileIds.map { it.toString() }
-
                     startProcesses()
+                    if (profile.type == "mrtt") {
+                        suspend fun checkHttp() {
+                            var lastNetwork = SagerNet.underlyingNetwork
+                            val readiness = MrttReadinessProbe()
+                            awaitMrttTraffic(confirm = true, uplink = data.mrttUplink, reset = {
+                                lastNetwork = SagerNet.underlyingNetwork
+                                readiness.reset()
+                            }) {
+                                val network = SagerNet.underlyingNetwork
+                                val changed = lastNetwork != network
+                                lastNetwork = network
+                                if (changed || DataStore.waitingForPhysicalNetwork) {
+                                    readiness.reset()
+                                    return@awaitMrttTraffic false
+                                }
+                                val ok = readiness.check(DataStore.testUrl) { target ->
+                                    val result = UrlTestRunner.probeMrtt(proxy.box, target)
+                                    result.error.isEmpty() && result.latency >= 0 && result.measured && !result.connectOnly
+                                }
+                                if (!ok) Logs.w("MRTT HTTP readiness failed")
+                                ok && network == SagerNet.underlyingNetwork && !DataStore.waitingForPhysicalNetwork
+                            }
+                        }
+                        suspend fun checkTraffic() = withContext(Dispatchers.IO) {
+                            val payload = awaitMrttRoute(data.mrttUplink, totals = {
+                                val network = SagerNet.underlyingNetwork
+                                if (network == null || DataStore.waitingForPhysicalNetwork) null
+                                else proxy.looper?.proxyTotals(proxy)?.takeIf {
+                                    network == SagerNet.underlyingNetwork && !DataStore.waitingForPhysicalNetwork
+                                }
+                            }, now = android.os.SystemClock::elapsedRealtime, http = { checkHttp() })
+                            if (payload) Logs.i("MRTT ready: confirmed bidirectional proxy traffic")
+                        }
+                        // One fresh start on a stalled handover. The retry consumes no new
+                        // handover flag, so a failed test URL cannot cause a restart loop.
+                        // Allow the native 15 s liveness check and another 5 s HTTP probe.
+                        if (mrttHandover && withTimeoutOrNull(21000L) { checkTraffic() } == null) {
+                            ensureActive()
+                            if (supersededStart() || data.state != State.Connecting) return@launch
+                            if (!DataStore.waitingForPhysicalNetwork && data.networkChangeJob?.isActive != true) {
+                                stopRunner(true, reason = "mrtt_handover_no_traffic")
+                                return@launch
+                            }
+                            checkTraffic()
+                        } else if (!mrttHandover) checkTraffic()
+                        ensureActive()
+                        if (supersededStart() || data.state != State.Connecting) return@launch
+                    }
                     data.changeState(State.Connected)
                     runCatching { watchWifiRules(proxy) }.onFailure { Logs.w(it) }
 

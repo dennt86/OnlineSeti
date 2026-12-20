@@ -4,6 +4,40 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class NativeSessionPolicyTest {
+    @Test fun repeatedVkNetworkResetsDoNotStartAnotherFullMinute() {
+        val attempts = VkStartupAttempts()
+        val reset = "Calls messages.getCallToken: request failed [reset]"
+        repeat(5) { attempts.observe("[ДИАГ] $reset") }
+        val failure = "[ГРУППА #1] Ошибка кредов: $reset"
+        repeat(2) { attempts.observe(failure) }
+        assertFalse(attempts.repeatedReset)
+        attempts.observe(failure)
+        assertTrue(attempts.repeatedReset)
+        assertFalse(NativeSessionPolicy.retryHandover(true,
+            CarrierStartupTimeout(CarrierKind.MRTT, true, true, attempts.repeatedReset)))
+        attempts.observe("[ГРУППА #1] Креды OK, TURN: test")
+        assertFalse(attempts.repeatedReset)
+        repeat(3) { attempts.observe(failure) }
+        attempts.observe("[ГРУППА #1] Ошибка кредов: Calls messages.getCallToken: request failed [dns]")
+        assertFalse(attempts.repeatedReset)
+    }
+    @Test fun vkConnectionFailureIsSpecificToMrtt() {
+        val failed = CarrierStartupTimeout(CarrierKind.MRTT, true)
+        assertTrue(failed.message!!.contains("VK"))
+        assertTrue(NativeSessionPolicy.retryHandover(true, failed))
+        assertFalse(CarrierStartupTimeout(CarrierKind.MRTT).message!!.contains("VK"))
+        assertFalse(CarrierStartupTimeout(CarrierKind.WDTTPLUS, true).message!!.contains("VK"))
+    }
+
+    @Test fun onlyMrttHandoverTimeoutCanRetryStartup() {
+        val timeout = CarrierStartupTimeout(CarrierKind.MRTT)
+        assertTrue(NativeSessionPolicy.retryHandover(true, timeout))
+        assertFalse(NativeSessionPolicy.retryHandover(false, timeout))
+        assertFalse(NativeSessionPolicy.retryHandover(true, CarrierStartupTimeout(CarrierKind.WDTTPLUS)))
+        assertFalse(NativeSessionPolicy.retryHandover(true, IllegalStateException("VK confirmation cancelled")))
+        assertFalse(NativeSessionPolicy.retryHandover(true, java.util.concurrent.CancellationException()))
+    }
+
     @Test fun wdttPlusStartupFailureIsOptionalOnlyInsideAnAutoSelector() {
         assertTrue(NativeSessionPolicy.isOptionalAutoSelectorCarrier(true,CarrierKind.WDTTPLUS))
         assertFalse(NativeSessionPolicy.isOptionalAutoSelectorCarrier(false,CarrierKind.WDTTPLUS))
@@ -80,5 +114,14 @@ class NativeSessionPolicyTest {
         assertEquals("Не удалось открыть звонок VK для WDTT Plus. Повторите позже; если ошибка сохраняется, проверьте VK-вход",
             NativeSessionPolicy.startupFailure("[VK JS] Не удалось создать звонок аккаунта: decode VK Calls auth.anonymLogin response"))
         assertNull(NativeSessionPolicy.startupFailure("[READY] worker is up"))
+        for (service in listOf("VK","MAX")) {
+            val reason = NativeSessionPolicy.startupFailure(
+                "[ГРУППА #1] Ошибка кредов: на сервере к этому конфигу не привязан аккаунт $service: private-value"
+            )!!
+            assertTrue(reason.contains(service))
+            assertFalse(reason.contains("private-value"))
+        }
+        assertNotNull(NativeSessionPolicy.startupFailure("MAX отклонил сессию привязки"))
+        assertNull(NativeSessionPolicy.startupFailure("сервер привязки TURN недоступен или не прошёл проверку TLS"))
     }
 }

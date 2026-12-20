@@ -1,14 +1,157 @@
 package app.qthrone.mobile.bg.test
 
 import kotlinx.coroutines.TimeoutCancellationException
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.selects.select
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withTimeout
+import kotlinx.coroutines.withTimeoutOrNull
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.first
 import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.coroutines.coroutineContext
 import kotlin.coroutines.resume
 
 internal class ProbeDeadlineExceeded : IllegalStateException("HTTP test timed out")
+
+// Allow a request and its response to straddle two HTTP probe intervals.
+internal class MrttTrafficWindow {
+    private val samples = java.util.ArrayDeque<Pair<Long, Pair<Long, Long>>>()
+    fun reset() = samples.clear()
+
+    fun sample(totals: Pair<Long, Long>?, now: Long): Boolean {
+        if (totals == null) {
+            reset()
+            return false
+        }
+        samples.peekLast()?.let { (time, last) ->
+            if (now < time || totals.first < last.first || totals.second < last.second) reset()
+        }
+        while (samples.isNotEmpty() && now - samples.first.first > 15_000L) samples.removeFirst()
+        val received = mrttPayloadReceived(samples.peekFirst()?.second, totals)
+        samples.addLast(now to totals)
+        return received
+    }
+}
+
+// Require payload well beyond a handshake or a DNS reply.
+internal fun mrttPayloadReceived(before: Pair<Long, Long>?, after: Pair<Long, Long>?): Boolean =
+    before != null && after != null &&
+        after.first - before.first >= 32768L && after.second - before.second >= 512L
+
+// Keep sampling during a slow HTTP request and during its backoff. Each child
+// owns its own state. Losing probes are cancelled before the service continues.
+internal suspend fun awaitMrttRoute(
+    uplink: StateFlow<Long>,
+    totals: suspend () -> Pair<Long, Long>?,
+    now: () -> Long,
+    http: suspend () -> Unit,
+): Boolean = coroutineScope {
+    val traffic = async {
+        val window = MrttTrafficWindow()
+        var generation = uplink.value
+        while (true) {
+            val before = uplink.value
+            if (generation != before) window.reset()
+            generation = before
+            val sample = totals()
+            if (before == uplink.value && window.sample(sample, now())) break
+            delay(1000L)
+        }
+    }
+    val request = async { http() }
+    try {
+        select<Boolean> {
+            traffic.onAwait { true }
+            request.onAwait { false }
+        }
+    } finally {
+        traffic.cancel()
+        request.cancel()
+    }
+}
+
+// Keep the TUN in place during an outage. Retry only the existing proxy, never the VK login.
+internal suspend fun awaitMrttTraffic(
+    pause: suspend (Long) -> Unit = { kotlinx.coroutines.delay(it) },
+    confirm: Boolean = false,
+    payload: suspend () -> Boolean = { false },
+    uplink: StateFlow<Long>? = null,
+    reset: suspend () -> Unit = {},
+    probe: suspend () -> Boolean,
+) {
+    var backoff = 1000L
+    var previousSuccess = false
+    var generation = uplink?.value
+    while (true) {
+        coroutineContext.ensureActive()
+        val current = uplink?.value
+        if (generation != current) {
+            generation = current
+            previousSuccess = false
+            backoff = 1000L
+            reset()
+        }
+        val ready = try { probe() } catch (_: ProbeDeadlineExceeded) { false }
+        if (generation != uplink?.value) continue
+        val received = payload()
+        if (generation != uplink?.value) continue
+        if (received) return
+        if (ready && (!confirm || previousSuccess)) return
+        previousSuccess = ready
+        if (ready) backoff = 1000L
+        val wait = if (ready) 1500L else backoff
+        if (uplink == null) pause(wait)
+        else withTimeoutOrNull(wait) { uplink.first { it != generation } }
+        if (!ready) backoff = (backoff * 2).coerceAtMost(30000L)
+    }
+}
+
+internal fun mrttCheckUrl(target: String, retry: Boolean): String =
+    if (retry && target == "http://www.google.com/generate_204") "https://www.google.com/generate_204" else target
+
+// Confirm a working endpoint on the same protocol. Only failures warrant a switch.
+internal class MrttReadinessProbe {
+    private var retry = false
+    fun reset() { retry = false }
+
+    suspend fun check(target: String, probe: suspend (String) -> Boolean): Boolean {
+        val ok = try { probe(mrttCheckUrl(target, retry)) } catch (_: ProbeDeadlineExceeded) { false }
+        if (!ok) retry = !retry
+        return ok
+    }
+}
+
+internal suspend fun measureMrttTraffic(
+    pause: suspend (Long) -> Unit = { kotlinx.coroutines.delay(it) },
+    nowMs: () -> Long = { System.nanoTime() / 1_000_000L },
+    probe: suspend (retry: Boolean) -> ProbeResult,
+): Int {
+    val started = nowMs()
+    // MRTT 2.6 declares a silent stream dead after 15s. Allow its replacement
+    // to register before the final request. Do not penalize a successful retry.
+    repeat(3) { attempt ->
+        if (attempt == 1) pause(1000L)
+        if (attempt == 2) {
+            val remaining = 17_000L - (nowMs() - started)
+            if (remaining > 0) pause(remaining)
+        }
+        coroutineContext.ensureActive()
+        val result = try { probe(attempt > 0) } catch (e: ProbeDeadlineExceeded) {
+            if (attempt == 2) throw e
+            null
+        }
+        if (result != null) {
+            if (result.error.isEmpty() && result.latency >= 0 && !result.connectOnly && result.measured)
+                return result.latency
+            if (attempt == 2 || !result.measured) error(result.error.ifBlank { "No HTTP response" })
+        }
+    }
+    error("No HTTP response")
+}
 
 /** A missing core callback cannot hold the sweep forever. Cancellation belongs to this probe only. */
 internal suspend fun awaitScopedUrlProbe(timeoutMs: Long, start: (done: () -> Unit) -> AutoCloseable) {

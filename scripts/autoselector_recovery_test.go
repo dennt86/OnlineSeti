@@ -1,10 +1,29 @@
 package group
 
 import (
+ "context"
+ "fmt"
+ "net"
+ "syscall"
  "testing"
  "time"
  "github.com/sagernet/sing-box/adapter"
 )
+
+func TestLocalCloseDoesNotPenalizeOutbound(t *testing.T) {
+ node := &recoveryTestOutbound{name: "wdtt"}
+ h := newMemberHealth(node.name, 10, time.Minute)
+ s := &AutoSelector{members: map[string]*memberHealth{node.name: h}, recentDialFails: make(map[string]time.Time)}
+ for _, network := range []string{"tcp", "udp"} {
+  for _, err := range []error{context.Canceled, &net.OpError{Op:"read", Net:network, Err:net.ErrClosed}} {
+   s.noteDialResult(node, network, fmt.Errorf("dial: %w", err))
+  }
+ }
+ if h.dialFail != 0 || len(s.recentDialFails) != 0 { t.Fatal("local teardown counted as a peer failure") }
+ for _, err := range []error{context.DeadlineExceeded, syscall.ECONNRESET, syscall.ECONNREFUSED} {
+  if canceledLocalDial(fmt.Errorf("dial: %w", err)) { t.Fatalf("ignored real failure: %v", err) }
+ }
+}
 
 type recoveryTestOutbound struct { adapter.Outbound; name string }
 func (o *recoveryTestOutbound) Tag() string { return o.name }
@@ -71,7 +90,8 @@ func TestMobileLatencyGuard(t *testing.T) {
  vote:=func(offset int,a,b int,failed bool)bool{
   return m.prefer("other",time.Duration(a)*time.Millisecond,time.Duration(b)*time.Millisecond,failed,now.Add(time.Duration(offset)*time.Second))
  }
- if !vote(0,400,298,false){t.Fatal("did not choose first faster pair")}
+ if vote(-120,425,322,false) || vote(-105,400,399,false){t.Fatal("cold start displaced primary")}
+ if vote(-60,400,298,false)||vote(-30,400,298,false)||!vote(0,400,298,false){t.Fatal("first switch must require sustained advantage")}
  for i:=15;i<=285;i+=15{ if vote(i,400,200,false){t.Fatal("changed in hold period")} }
  if vote(300,600,490,false)||vote(310,200,130,false){t.Fatal("one threshold insufficient")}
  if vote(320,400,250,false)||vote(350,400,250,false)||vote(365,400,390,false){t.Fatal("short burst")}
@@ -88,7 +108,13 @@ func TestMobileAdaptiveRoute(t *testing.T) {
   s.outbounds[name]=&recoveryTestOutbound{name:name}
  }
  pair:=[]probeResult{{tag:"wdtt",value:400*time.Millisecond,at:t0},{tag:"mrtt",value:290*time.Millisecond,at:t0},{tag:"regular",value:time.Millisecond,at:t0}}
- s.compareMobileLocked(pair,t0)
+ for _,offset:=range []time.Duration{0,30*time.Second,60*time.Second} {
+  at:=t0.Add(offset)
+  for i:=range pair {pair[i].at=at}
+  s.compareMobileLocked(pair,at)
+  if offset<time.Minute && s.pinnedTag!="wdtt"{t.Fatal("changed before sustained advantage")}
+ }
+ t0=t0.Add(time.Minute)
  for _,net:=range []string{"tcp","udp"}{
   if s.pick(net,nil)!=s.outbounds["mrtt"]||s.pick(net,map[string]bool{"mrtt":true})!=nil {t.Fatal("bad dial priority",net)}
  }

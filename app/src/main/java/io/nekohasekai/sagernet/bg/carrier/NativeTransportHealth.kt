@@ -1,6 +1,6 @@
 package app.qthrone.mobile.bg.carrier
 
-enum class NativeConnectionStage { PREPARING, AUTHORIZING, CAPTCHA, WAITING_VK, CONNECTING, CONNECTED, RECONNECTING }
+enum class NativeConnectionStage { PREPARING, AUTHORIZING, CAPTCHA, WAITING_VK, CONNECTING, CONNECTED, RECONNECTING, VK_RESET }
 
 /** Only public lifecycle markers are kept; URLs, hashes and captcha tokens are never status text. */
 internal class NativeTransportHealth(private val clock: () -> Long = { System.nanoTime() / 1_000_000 }) {
@@ -77,6 +77,9 @@ internal class NativeTransportHealth(private val clock: () -> Long = { System.na
             line.startsWith("CAPTCHA_SOLVE|") || line.contains("Решаю VK Smart Captcha") ||
                 line.contains("решение капчи", true) -> NativeConnectionStage.CAPTCHA
             captchaSolved.containsMatchIn(line) -> NativeConnectionStage.AUTHORIZING
+            line.contains("Calls messages.getCallToken: request failed [reset]") -> NativeConnectionStage.VK_RESET
+            stage == NativeConnectionStage.VK_RESET && !line.contains("Креды OK") &&
+                !line.contains("Креды TURN") -> NativeConnectionStage.VK_RESET
             line.contains("Запрос кредов", true) || line.contains("VK Auth", true) -> NativeConnectionStage.AUTHORIZING
             line.contains("TURN TCP") || line.contains("TURN UDP") || line.contains("Креды OK") -> NativeConnectionStage.CONNECTING
             workers == 0 -> NativeConnectionStage.RECONNECTING

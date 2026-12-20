@@ -1045,7 +1045,8 @@
     <string name="subs_insecure_redirect">Insecure redirect</string>
     <string name="subs_too_many_redirects">Too many redirects</string>
     <string name="subs_response_too_large">Response larger than %1$d MB</string>
-    <string name="subs_http_error">Error transferring %1$s - server replied: %2$s</string>
+    <string name="subs_http_error">%1$s returned %2$s</string>
+    <string name="subs_link_not_found">Subscription not found (HTTP %1$d). Check the link with your provider. Your saved profiles are unchanged.</string>
 
     <!-- Subscription queue and refresh (GroupUpdater.cpp) -->
     <string name="subs_requesting">Requesting subscription: %1$s</string>

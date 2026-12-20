@@ -42,6 +42,7 @@ abstract class BoxInstance(
     private var nativeWatchdog:Job?=null
 
     val boxOrNull: Instance? get() = if (::box.isInitialized) box else null
+    fun hasNativeCarriers() = ::config.isInitialized && config.carrierPlans.isNotEmpty()
 
     /** This start does not wait for remote rule-sets the core has no copy of ([DeferredRuleSets]). */
     var deferRuleSets = false

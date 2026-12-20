@@ -51,7 +51,7 @@ jobs:
       - name: Build
         uses: ./.github/actions/android-build
         with:
-          tasks: app:testOssDebugUnitTest app:assembleOssRelease app:assembleOssClient
+          tasks: app:testOssDebugUnitTest app:testOssClientUnitTest app:assembleOssRelease app:assembleOssClient
           channel: stable
           build-number: ${{ steps.version.outputs.build }}
           sign: 'true'

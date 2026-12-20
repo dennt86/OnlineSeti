@@ -41,6 +41,17 @@ class TrafficLooper(val data: BaseService.Data, private val sc: CoroutineScope) 
     private var sessionTx = 0L
     private var sessionRx = 0L
 
+    // Sample the same counters as the dashboard, including when display polling is paused.
+    // Only the active proxy tag counts. Direct and previous sessions cannot confirm a tunnel.
+    private var proxyRx = 0L
+    private var proxyTx = 0L
+    internal suspend fun proxyTotals(owner: ProxyInstance): Pair<Long, Long>? = stateMutex.withLock {
+        if (data.proxy !== owner) return@withLock null
+        // The dashboard already drains the core counters each second while visible.
+        if (data.notification?.screenOn?.value == false && !collect()) return@withLock null
+        proxyRx to proxyTx
+    }
+
     private data class LoopSnapshot(
         val speed: SpeedDisplayData,
         val trafficUpdates: ArrayList<TrafficData>,
@@ -165,6 +176,10 @@ class TrafficLooper(val data: BaseService.Data, private val sc: CoroutineScope) 
         if (!proxy.isInitialized()) return false
         val updater = ensureUpdater(proxy)
         updater.updateAll()
+        updater.stats[CoreConfig.TAG_PROXY]?.let {
+            proxyRx += it.rx
+            proxyTx += it.tx
+        }
         for (item in profiles.values) {
             item.changed = item.credited
             item.credited = false

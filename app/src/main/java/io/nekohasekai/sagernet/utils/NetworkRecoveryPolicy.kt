@@ -6,8 +6,10 @@ import java.util.ArrayDeque
 object NetworkRecoveryPolicy {
     // A mobile operator may carry the VPN even while Android's validation endpoint is unreachable.
     fun canProbeMobile(cellular: Boolean, internet: Boolean, suspended: Boolean,
-                       captive: Boolean, defaultRoute: Boolean): Boolean =
-        cellular && internet && !suspended && !captive && defaultRoute
+                       captive: Boolean, defaultRoute: Boolean, directMrtt: Boolean = false): Boolean =
+        // Some LTE networks redirect Android validation. Only a direct MRTT start
+        // checks the tunnel itself before publishing Connected.
+        cellular && internet && !suspended && defaultRoute && (!captive || directMrtt)
 
     fun shouldResetConnections(previousValidated: Boolean?, validated: Boolean): Boolean =
         previousValidated == false && validated

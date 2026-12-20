@@ -251,7 +251,7 @@ object SettingsRegistry {
 
     @JvmField val TEST_URL = string("test_url", "http://www.google.com/generate_204") { it.isNotBlank() }
     @JvmField val URL_TEST_TIMEOUT_MS = int("url_test_timeout_ms", 3000) { it > 0 }
-    @JvmField val TEST_CONCURRENT = int("test_concurrent", 10) { it > 0 }
+    @JvmField val TEST_CONCURRENT = int("test_concurrent", 16) { it > 0 }
     @JvmField val DIRECT_TEST_URL = string("direct_test_url", "")
     /** 0 download + upload, 1 download, 2 upload, 3 simple download, 4 country (Const.hpp:39-49). */
     @JvmField val SPEED_TEST_MODE = int("speed_test_mode", 0) { it in 0..4 }
