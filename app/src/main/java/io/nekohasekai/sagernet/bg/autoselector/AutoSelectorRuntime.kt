@@ -518,14 +518,7 @@ object AutoSelectorRuntime {
                         ?.replace('\n', ' ')?.take(36) ?: tag.take(36)
                     val at = java.text.SimpleDateFormat("HH:mm:ss", java.util.Locale.ROOT)
                         .format(java.util.Date(sample.lastSwitchMs.takeIf { it > 0 } ?: now))
-                    val reason = when (sample.lastSwitchReason) {
-                        "mobile latency policy" -> "качество мобильной связи"
-                        "failover succeeded" -> "резерв после сбоя"
-                        "cellular reserve priority" -> "приоритет резерва"
-                        "best available" -> "лучший доступный узел"
-                        "fallback: no qualified member" -> "нет проверенных узлов"
-                        else -> "смена узла"
-                    }
+                    val reason = AutoSelectorStatus.switchExplanation(sample.lastSwitchReason)
                     if (run.switches.size >= 5) run.switches.removeFirst()
                     run.switches.addLast("$at  ${label(previousTag)} → ${label(next)} · $reason")
                 }

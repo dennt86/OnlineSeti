@@ -582,7 +582,7 @@ class MobileDashboardFragment : ToolbarFragment() {
                 append("\n\nПереключения за сеанс\n")
                 append(selector.switchHistory.asReversed().joinToString("\n"))
             } else if (selector.lastSwitchMs > 0) appendLine("\nПоследнее переключение: ${AutoSelectorTexts.ago(context, selector.lastSwitchMs)}")
-            if (selector.switchHistory.isEmpty() && selector.lastSwitchReason.isNotBlank()) append("Причина переключения: ${if (selector.lastSwitchReason == "mobile latency policy") "автовыбор в мобильной сети" else selector.lastSwitchReason}")
+            if (selector.switchHistory.isEmpty() && selector.lastSwitchReason.isNotBlank()) append("Причина переключения: ${AutoSelectorStatus.switchExplanation(selector.lastSwitchReason)}")
             if (error != null) append("\n\nОшибка сервиса: $error")
         }
         if (!isAdded) return@launch

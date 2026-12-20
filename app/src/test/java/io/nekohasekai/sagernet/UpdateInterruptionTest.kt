@@ -5,6 +5,18 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class UpdateInterruptionTest {
+    @Test fun diagnosticsSeparateProbeWindowFromConnectionErrors() {
+        val member = AutoSelectorStatus.Member(1, "pool", state = "degraded", selected = true,
+            probes = 48, samples = 6, failures = 1, dialFail = 2, averageMs = 390)
+        val line = member.mobileLine("WDTT Plus")
+        assertTrue(line.contains("сбоев 1 из 6"))
+        assertTrue(line.contains("ошибок подключения подряд 2"))
+        assertFalse(line.contains("48"))
+        assertFalse(member.copy(dialFail = 0).mobileLine("WDTT Plus").contains("подряд"))
+        assertEquals("резерв после ошибки подключения", AutoSelectorStatus.switchExplanation("failover succeeded"))
+        assertEquals("причина не указана", AutoSelectorStatus.switchExplanation("unknown diagnostic"))
+    }
+
     @Test fun pollingCannotRefreshAnOldPingOrPromoteATimeout() {
         val ok = AutoSelectorStatus.Member(1, "pool", state = "ok", probes = 1,
             averageMs = 1993, lastProbeMs = 100_999L, lastOkMs = 100_999L)

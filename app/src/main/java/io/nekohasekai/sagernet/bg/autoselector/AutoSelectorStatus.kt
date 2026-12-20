@@ -91,7 +91,12 @@ data class AutoSelectorStatus(
             }
             val latency = if (isUsable && averageMs > 0 && lastError.isBlank()) " · $averageMs мс" else ""
             val role = if (selected) "выбран" else "резерв"
-            return "$protocol ($role) · $label$latency"
+            return buildString {
+                append("$protocol ($role) · $label$latency")
+                // failures and samples refer to the same rolling window, unlike lifetime probes.
+                if (samples > 0) append(" · сбоев $failures из $samples")
+                if (dialFail > 0) append(" · ошибок подключения подряд $dialFail")
+            }
         }
 
         val isDead: Boolean get() = state == STATE_DEAD
@@ -191,6 +196,19 @@ data class AutoSelectorStatus(
     }
 
     companion object {
+        fun switchExplanation(reason: String): String = when (reason) {
+            "initial" -> "начальный выбор"
+            "mobile latency policy" -> "автовыбор мобильного протокола"
+            "pinned by user" -> "закреплённый узел"
+            "failover succeeded" -> "резерв после ошибки подключения"
+            "cellular reserve priority" -> "приоритет мобильного резерва"
+            "best available" -> "лучший доступный узел"
+            "fallback: no qualified member" -> "нет узлов, прошедших отбор"
+            "fallback: every member is cooling down" -> "все узлы на паузе"
+            "balance rotation" -> "распределение нагрузки"
+            else -> "причина не указана"
+        }
+
         const val PHASE_IDLE = "idle"
 
         /** Candidates are URL-tested before the selector (re)starts. */
