@@ -135,3 +135,39 @@ func TestMobileAdaptiveRoute(t *testing.T) {
  s.compareMobileLocked(pair,t0)
  if s.pinnedTag!="wdtt"{t.Fatal("manual pin overridden")}
 }
+
+func TestMobileIndependentRoundDoesNotBreakComparison(t *testing.T) {
+ now := time.Now()
+ s := &AutoSelector{pinnedTag:"wdtt", pinnedFailoverFailures:5, cellularReserve:map[string]bool{"mrtt":true},
+  mobile:mobileChoice{primary:"wdtt"}, members:map[string]*memberHealth{"wdtt":newMemberHealth("wdtt",10,time.Minute)}}
+ for i:=0;i<=3;i++ {
+  at:=now.Add(time.Duration(i)*20*time.Second)
+  s.compareMobileLocked([]probeResult{{tag:"wdtt",value:500*time.Millisecond,at:at},{tag:"mrtt",value:300*time.Millisecond,at:at}},at)
+  if i==3 {break}
+  later:=at.Add(time.Second)
+  s.compareMobileLocked([]probeResult{{tag:"regular",value:time.Millisecond,at:later}},later)
+  if !s.mobile.checked.Equal(at) {t.Error("unrelated round postponed the mobile comparison")}
+ }
+ if s.pinnedTag!="mrtt" {t.Fatal("unrelated rounds erased sustained mobile advantage")}
+}
+
+func TestLateRoundCannotUndoNewerProbe(t *testing.T) {
+ now:=time.Now()
+ h:=newMemberHealth("mrtt",10,time.Minute)
+ h.put(300*time.Millisecond,now)
+ s:=&AutoSelector{members:map[string]*memberHealth{"mrtt":h}}
+ s.commitRound([]probeResult{{tag:"mrtt",value:rttFailed,err:context.DeadlineExceeded,at:now.Add(-time.Second)}},now.Add(-6*time.Second))
+ if h.probes!=1 || !h.lastProbe.Equal(now) || h.consecutiveProbeFailures!=0 || h.lastDialErr!="" {
+  t.Fatal("late timeout overwrote newer success")
+ }
+}
+
+func TestMobileStaleFilterPreservesURLTest(t *testing.T) {
+ now:=time.Now()
+ h:=newMemberHealth("mrtt",10,time.Minute)
+ h.put(time.Millisecond,now)
+ s:=&AutoSelector{members:map[string]*memberHealth{"mrtt":h}}
+ batch:=[]probeResult{{tag:"mrtt",value:time.Millisecond,at:now.Add(-time.Second)},{tag:"wdtt",value:time.Millisecond,at:now}}
+ fresh:=s.freshResultsLocked(batch)
+ if len(fresh)!=1 || fresh[0].tag!="wdtt" || batch[0].tag!="mrtt" {t.Fatal("corrupted caller results")}
+}

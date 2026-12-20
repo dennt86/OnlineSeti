@@ -221,6 +221,12 @@ func (s *AutoSelector) refreshActiveSetLocked() {''')
     replace_once(selector, '\t\ts.pinnedTag = ""\n',
         '\t\tif s.mobile.primary == "" { s.pinnedTag = "" } else if s.mobile.manual { s.pinnedTag = s.mobile.automatic }; s.mobile.manual=false; s.mobile.reset()\n')
     replace_once(selector, '\ts.suspended = true\n', '\ts.mobile.reset()\n\ts.suspended = true\n')
+    # Discard late results before outage detection and again after the
+    # connectivity check, which may have allowed another round to commit.
+    replace_once(selector, '\tvar succeeded, failed, localErrors int\n',
+        '\ts.access.Lock()\n\tresults = s.freshResultsLocked(results)\n\ts.access.Unlock()\n\tif len(results) == 0 { return }\n\tvar succeeded, failed, localErrors int\n')
+    replace_once(selector, '\ts.access.Lock()\n\tfor _, result := range results {\n\t\thealth, loaded := s.members[result.tag]\n',
+        '\ts.access.Lock()\n\tresults = s.freshResultsLocked(results)\n\tif len(results) == 0 { s.access.Unlock(); return }\n\tfor _, result := range results {\n\t\thealth, loaded := s.members[result.tag]\n')
     replace_once(selector, '\ts.roundsCompleted++\n','\ts.compareMobileLocked(results, now)\n\ts.roundsCompleted++\n')
     replace_once(selector, '\t\tdetour := s.selectedFor(N.NetworkTCP)\n\t\tif detour == nil {\n\t\t\tcontinue\n\t\t}\n\t\tvalue, err := s.probe(detour)',
         '\t\tif batch := s.mobileBatch(time.Now()); len(batch)>0 {\n\t\t\tstarted := time.Now()\n\t\t\ts.commitRound(s.probeBatch(batch,true),started)\n\t\t\tcontinue\n\t\t}\n\t\tdetour := s.selectedFor(N.NetworkTCP)\n\t\tif detour == nil {\n\t\t\tcontinue\n\t\t}\n\t\tvalue, err := s.probe(detour)')

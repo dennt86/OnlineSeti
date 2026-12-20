@@ -74,6 +74,20 @@ func (s *AutoSelector) mobileBatch(now time.Time) []string {
 	return nil
 }
 
+// Full sweeps, mobile comparisons and watch probes can overlap. A batch
+// completes at its slowest member, not when each result was measured.
+func (s *AutoSelector) freshResultsLocked(results []probeResult) []probeResult {
+	// URLTest also reads the original slice after commitRound.
+	fresh := make([]probeResult, 0, len(results))
+	for _, r := range results {
+		if h := s.members[r.tag]; h != nil && !h.lastProbe.IsZero() && !r.at.After(h.lastProbe) {
+			continue
+		}
+		fresh = append(fresh, r)
+	}
+	return fresh
+}
+
 func (s *AutoSelector) compareMobileLocked(results []probeResult, now time.Time) {
 	m := &s.mobile
 	if m.primary == "" || m.manual {
@@ -86,6 +100,23 @@ func (s *AutoSelector) compareMobileLocked(results []probeResult, now time.Time)
 	pin := s.pinnedTag
 	h := s.members[pin]
 	if h == nil {
+		return
+	}
+	// Only a paired round can advance the comparison clock. A failed
+	// reserve probe still breaks the streak even when tested on its own.
+	var sawPin, sawReserve bool
+	for _, r := range results {
+		if r.tag == pin {
+			sawPin = true
+		}
+		if s.cellularReserve[r.tag] {
+			sawReserve = true
+			if r.tag == m.challenger && (r.err != nil || r.value == rttFailed) {
+				m.reset()
+			}
+		}
+	}
+	if !sawPin || !sawReserve {
 		return
 	}
 	var current, best time.Duration
