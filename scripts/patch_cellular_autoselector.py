@@ -224,14 +224,45 @@ func (s *AutoSelector) refreshActiveSetLocked() {''')
     # Discard late results before outage detection and again after the
     # connectivity check, which may have allowed another round to commit.
     replace_once(selector, '\tvar succeeded, failed, localErrors int\n',
-        '\ts.access.Lock()\n\tresults = s.freshResultsLocked(results)\n\ts.access.Unlock()\n\tif len(results) == 0 { return }\n\tvar succeeded, failed, localErrors int\n')
+        '\ts.access.Lock()\n\tresults = s.freshResultsLocked(results, startedAt)\n\ts.access.Unlock()\n\tif len(results) == 0 { return }\n\tvar succeeded, failed, localErrors int\n')
     replace_once(selector, '\ts.access.Lock()\n\tfor _, result := range results {\n\t\thealth, loaded := s.members[result.tag]\n',
-        '\ts.access.Lock()\n\tresults = s.freshResultsLocked(results)\n\tif len(results) == 0 { s.access.Unlock(); return }\n\tfor _, result := range results {\n\t\thealth, loaded := s.members[result.tag]\n')
+        '\ts.access.Lock()\n\tresults = s.freshResultsLocked(results, startedAt)\n\tif len(results) == 0 { s.access.Unlock(); return }\n\tfor _, result := range results {\n\t\thealth, loaded := s.members[result.tag]\n')
     replace_once(selector, '\ts.roundsCompleted++\n','\ts.compareMobileLocked(results, now)\n\ts.roundsCompleted++\n')
     replace_once(selector, '\t\tdetour := s.selectedFor(N.NetworkTCP)\n\t\tif detour == nil {\n\t\t\tcontinue\n\t\t}\n\t\tvalue, err := s.probe(detour)',
         '\t\tif batch := s.mobileBatch(time.Now()); len(batch)>0 {\n\t\t\tstarted := time.Now()\n\t\t\ts.commitRound(s.probeBatch(batch,true),started)\n\t\t\tcontinue\n\t\t}\n\t\tdetour := s.selectedFor(N.NetworkTCP)\n\t\tif detour == nil {\n\t\t\tcontinue\n\t\t}\n\t\tvalue, err := s.probe(detour)')
     replace_once(selector, 's.setSelectedLocked(pinned, network, "pinned by user", now, true)',
         'reason := "pinned by user"\n\t\t\tif s.mobile.primary != "" && !s.mobile.manual {reason = "mobile latency policy"}\n\t\t\ts.setSelectedLocked(pinned, network, reason, now, true)')
+    # Fence asynchronous work at an interface reset, including successful
+    # fallback dials which would otherwise move selection back to an old peer.
+    replace_once(selector, '\tmobile mobileChoice\n', '\tmobile mobileChoice\n\tuplinkChangedAt time.Time\n')
+    hook = 'func (s *AutoSelector) InterfaceUpdated(_ context.Context) {\n'
+    replace_once(selector, hook, hook + '\ts.access.Lock()\n\ts.markUplinkLocked(time.Now())\n\ts.access.Unlock()\n')
+    replace_once(selector, '\t\tvalue, err := s.probe(detour)\n\t\tnow := time.Now()',
+        '\t\tstarted := time.Now()\n\t\tvalue, err := s.probe(detour)\n\t\tif canceledLocalDial(err) { continue }\n\t\tnow := time.Now()')
+    for indent in ('\t\t', '\t\t\t'):
+        watch = indent + 'if health, loaded := s.members[detour.Tag()]; loaded {'
+        replace_once(selector, '\n' + watch, '\n' + indent +
+            'if started.Before(s.uplinkChangedAt) { s.access.Unlock(); continue }\n' + watch)
+    suspend = 'func (s *AutoSelector) enterSuspended(now time.Time, since time.Time) {\n\ts.access.Lock()\n'
+    replace_once(selector, suspend, suspend +
+        '\tif !since.IsZero() && since.Before(s.uplinkChangedAt) { s.access.Unlock(); return }\n')
+    replace_once(selector, dial_result, dial_result.replace('err error)', 'err error, started time.Time)'))
+    for network in ('N.NetworkName(network)', 'N.NetworkUDP'):
+        pick = f'\t\tdetour := s.pick({network}, tried)'
+        replace_once(selector, pick, '\t\tstarted := time.Now()\n' + pick)
+        for outcome in ('nil', 'err'):
+            call = f's.noteDialResult(detour, {network}, {outcome})'
+            replace_once(selector, call, call[:-1] + ', started)')
+    for tail in ('\t\tif health, loaded := s.members[tag]; loaded {\n\t\t\thealth.reward(now)', '\tsuspended := s.suspended'):
+        indent = tail[:len(tail)-len(tail.lstrip())]
+        replace_once(selector, '\n' + tail, '\n' + indent +
+            'if started.Before(s.uplinkChangedAt) { s.access.Unlock(); return }\n' + tail)
+    replace_once(selector, 'func (s *AutoSelector) assessOutage() {', 'func (s *AutoSelector) assessOutage(started time.Time) {')
+    outages = selector.read_text()
+    if outages.count('go s.assessOutage()') != 3:
+        raise ValueError("Unexpected outage checks")
+    selector.write_text(outages.replace('go s.assessOutage()', 'go s.assessOutage(started)'), newline="\n")
+    replace_once(selector, 's.enterSuspended(time.Now(), time.Time{})', 's.enterSuspended(time.Now(), started)')
     shutil.copyfile(Path(__file__).with_name("autoselector_mobile.go"), target / "protocol/group/onlineseti_mobile.go")
     shutil.copyfile(Path(__file__).with_name("autoselector_recovery_test.go"), target / "protocol/group/onlineseti_recovery_test.go")
     subprocess.run(["go", "mod", "edit", f"-replace={MODULE}=./.qthrone/sing-box-cellular"], cwd=core, check=True)

@@ -74,12 +74,28 @@ func (s *AutoSelector) mobileBatch(now time.Time) []string {
 	return nil
 }
 
+func (s *AutoSelector) markUplinkLocked(now time.Time) {
+	s.uplinkChangedAt = now
+	s.mobile.reset()
+	s.mobile.checked = time.Time{}
+	clear(s.recentDialFails)
+	for _, h := range s.members {
+		h.consecutiveProbeFailures = 0
+	}
+}
+
 // Full sweeps, mobile comparisons and watch probes can overlap. A batch
 // completes at its slowest member, not when each result was measured.
-func (s *AutoSelector) freshResultsLocked(results []probeResult) []probeResult {
+func (s *AutoSelector) freshResultsLocked(results []probeResult, started time.Time) []probeResult {
+	if started.Before(s.uplinkChangedAt) {
+		return nil
+	}
 	// URLTest also reads the original slice after commitRound.
 	fresh := make([]probeResult, 0, len(results))
 	for _, r := range results {
+		if canceledLocalDial(r.err) {
+			continue
+		}
 		if h := s.members[r.tag]; h != nil && !h.lastProbe.IsZero() && !r.at.After(h.lastProbe) {
 			continue
 		}

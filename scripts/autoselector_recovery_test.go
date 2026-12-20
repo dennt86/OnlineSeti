@@ -16,7 +16,7 @@ func TestLocalCloseDoesNotPenalizeOutbound(t *testing.T) {
  s := &AutoSelector{members: map[string]*memberHealth{node.name: h}, recentDialFails: make(map[string]time.Time)}
  for _, network := range []string{"tcp", "udp"} {
   for _, err := range []error{context.Canceled, &net.OpError{Op:"read", Net:network, Err:net.ErrClosed}} {
-   s.noteDialResult(node, network, fmt.Errorf("dial: %w", err))
+   s.noteDialResult(node, network, fmt.Errorf("dial: %w", err), time.Now())
   }
  }
  if h.dialFail != 0 || len(s.recentDialFails) != 0 { t.Fatal("local teardown counted as a peer failure") }
@@ -168,6 +168,29 @@ func TestMobileStaleFilterPreservesURLTest(t *testing.T) {
  h.put(time.Millisecond,now)
  s:=&AutoSelector{members:map[string]*memberHealth{"mrtt":h}}
  batch:=[]probeResult{{tag:"mrtt",value:time.Millisecond,at:now.Add(-time.Second)},{tag:"wdtt",value:time.Millisecond,at:now}}
- fresh:=s.freshResultsLocked(batch)
+ fresh:=s.freshResultsLocked(batch,now)
  if len(fresh)!=1 || fresh[0].tag!="wdtt" || batch[0].tag!="mrtt" {t.Fatal("corrupted caller results")}
+}
+
+func TestHandoverIgnoresOldTrafficAndRounds(t *testing.T) {
+ node:=&recoveryTestOutbound{name:"wdtt"}
+ h:=newMemberHealth("wdtt",10,time.Minute)
+ h.consecutiveProbeFailures=4
+ s:=&AutoSelector{members:map[string]*memberHealth{"wdtt":h},mobile:mobileChoice{manual:true,challenger:"mrtt"}}
+ now:=time.Now()
+ old:=now.Add(-time.Second)
+ s.markUplinkLocked(now)
+ for _, err:=range []error{nil,syscall.ECONNREFUSED} {
+  s.noteDialResult(node,"tcp",err,old)
+  s.noteDialResult(node,"udp",err,old)
+ }
+ s.enterSuspended(now,old)
+ batch:=[]probeResult{{tag:"wdtt",value:rttFailed,err:context.DeadlineExceeded,at:now}}
+ s.commitRound(batch,old)
+ if s.suspended || s.selectedFor("tcp")!=nil || h.probes!=0 || h.dialFail!=0 || h.consecutiveProbeFailures!=0 || !s.mobile.manual || s.mobile.challenger!="" {t.Fatal("old uplink influenced new route")}
+ if len(s.freshResultsLocked(batch,now))!=1 {t.Fatal("ignored real timeout on new network")}
+ for _, err:=range []error{context.Canceled,net.ErrClosed} {
+  batch[0].err=fmt.Errorf("probe: %w",err)
+  if len(s.freshResultsLocked(batch,now))!=0 {t.Fatal("local cancellation counted as failure")}
+ }
 }
