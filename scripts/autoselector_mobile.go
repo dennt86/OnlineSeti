@@ -135,6 +135,8 @@ func (s *AutoSelector) compareMobileLocked(results []probeResult, now time.Time)
 	if !sawPin || !sawReserve {
 		return
 	}
+	failed := s.pinnedFailoverFailures > 0 && h.consecutiveProbeFailures >= s.pinnedFailoverFailures
+	active := h.stats(now)
 	var current, best time.Duration
 	var candidate string
 	for _, r := range results {
@@ -148,12 +150,21 @@ func (s *AutoSelector) compareMobileLocked(results []probeResult, now time.Time)
 		if !s.cellularReserve[r.tag] || (s.maxRTT > 0 && r.value >= s.maxRTT) {
 			continue
 		}
+		// Mobile probes run at different rates. Compare loss fractions over
+		// their valid sample windows before trading reliability for latency.
+		// Never block recovery from a confirmed failure of the current path.
+		if reserve := s.members[r.tag]; !failed && reserve != nil && active.All > 0 {
+			other := reserve.stats(now)
+			if other.Fail*active.All > active.Fail*other.All {
+				continue
+			}
+		}
 		if candidate == "" || r.value < best {
 			candidate, best = r.tag, r.value
 		}
 	}
 	m.checked = now
-	if m.prefer(candidate, current, best, h.consecutiveProbeFailures >= s.pinnedFailoverFailures, now) {
+	if m.prefer(candidate, current, best, failed, now) {
 		// Rotate both roles under the same lock used by pick and selection.
 		delete(s.cellularReserve, candidate)
 		s.cellularReserve[pin] = true

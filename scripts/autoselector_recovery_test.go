@@ -194,3 +194,21 @@ func TestHandoverIgnoresOldTrafficAndRounds(t *testing.T) {
   if len(s.freshResultsLocked(batch,now))!=0 {t.Fatal("local cancellation counted as failure")}
  }
 }
+
+func TestMobileAvoidsFasterButLossierReserve(t *testing.T) {
+ now:=time.Now()
+ a,b:=newMemberHealth("wdtt",10,time.Hour),newMemberHealth("mrtt",10,time.Hour)
+ s:=&AutoSelector{pinnedTag:"wdtt",pinnedFailoverFailures:5,cellularReserve:map[string]bool{"mrtt":true},mobile:mobileChoice{primary:"wdtt"},members:map[string]*memberHealth{"wdtt":a,"mrtt":b}}
+ b.put(rttFailed,now.Add(-time.Second))
+ round:=func() {
+  a.put(520*time.Millisecond,now)
+  b.put(350*time.Millisecond,now)
+  s.compareMobileLocked([]probeResult{{tag:"wdtt",value:520*time.Millisecond,at:now},{tag:"mrtt",value:350*time.Millisecond,at:now}},now)
+  now=now.Add(20*time.Second)
+ }
+ for i:=0;i<5;i++ {round()}
+ if s.pinnedTag!="wdtt" || s.mobile.challenger!="" {t.Fatal("latency displaced a more reliable route")}
+ for i:=0;i<5;i++ {a.put(rttFailed,now)}
+ s.compareMobileLocked([]probeResult{{tag:"wdtt",value:rttFailed,at:now},{tag:"mrtt",value:350*time.Millisecond,at:now}},now)
+ if s.pinnedTag!="mrtt" {t.Fatal("reserve blocked during confirmed outage")}
+}

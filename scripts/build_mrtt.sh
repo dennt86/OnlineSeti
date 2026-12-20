@@ -25,7 +25,8 @@ fetch_source "$SOURCE/mrtt" https://github.com/ttrroyy/MRTT.git "$MRTT"
 fetch_source "$SOURCE/Rawline" https://github.com/ttrroyy/Rawline.git "$RAWLINE"
 python3 "$SOURCE/Rawline/script/prepare_mrtt.py" "$SOURCE/mrtt/go_client"
 python3 "$ROOT/scripts/prepare_mrtt_diagnostics.py" "$SOURCE/mrtt/go_client"
-cp "$ROOT/scripts/mrtt_https_test.go" "$SOURCE/mrtt/go_client/"
+python3 "$ROOT/scripts/prepare_mrtt_liveness.py" "$SOURCE/mrtt/go_client"
+cp "$ROOT/scripts/mrtt_https_test.go" "$ROOT/scripts/mrtt_liveness_test.go" "$SOURCE/mrtt/go_client/"
 (cd "$SOURCE/mrtt/go_client"; CGO_ENABLED=0 go test -count=1 -run 'MRTT|Mrtt|Config|Liveness' .)
 export GOOS=android GOARCH="$ARCH" CGO_ENABLED=1
 export CC="$ANDROID_NDK_HOME/toolchains/llvm/prebuilt/linux-x86_64/bin/${CLANG}24-clang"
