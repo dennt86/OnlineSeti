@@ -4,6 +4,32 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class NativeTransportHealthTest {
+    @Test fun wdttWarmupUsesDispatcherTotalBeforeNextStats() {
+        val health = NativeTransportHealth()
+        health.accept("Активных: 3")
+        repeat(9) { health.accept("[ДИСП] Воркер #18 зарегистрирован (всего: 8)") }
+        assertFalse(health.hasAtLeastWorkers(9))
+        health.accept("16:10:17 [ДИСП] Воркер #3 зарегистрирован (всего: 9)")
+        assertTrue(health.hasAtLeastWorkers(9))
+        health.accept("[ДИСП] Воркер #3 отключён (осталось: 8)")
+        assertFalse(health.hasAtLeastWorkers(9))
+        health.accept("Активных: 10")
+        assertTrue(health.hasAtLeastWorkers(9))
+        health.accept("[ДИСП] Воркер #1 отключён (осталось: 0)")
+        assertFalse(health.hasAtLeastWorkers(1))
+    }
+
+    @Test fun wdttWarmupRejectsUnrelatedAndMalformedEvents() {
+        val health = NativeTransportHealth()
+        health.accept("[ГРУППА #1] Новое подключение зарегистрировано")
+        health.accept("[ДИСП] Воркер #9 зарегистрирован (всего: 9) extra")
+        health.accept("[ДИСП] Воркер #9 зарегистрирован (всего: 9999999999999)")
+        assertFalse(health.hasAtLeastWorkers(9))
+        health.accept("[ДИСП] Воркер #9 зарегистрирован (всего: 9)")
+        health.accept("Активных: 0")
+        assertFalse(health.hasAtLeastWorkers(9))
+    }
+
     @Test fun vkResetIsNotAnAccountErrorAndClearsOnRecovery() {
         val health = NativeTransportHealth()
         assertNotEquals(NativeConnectionStage.VK_RESET, health.accept("Calls messages.getCallToken: request failed [dns]"))

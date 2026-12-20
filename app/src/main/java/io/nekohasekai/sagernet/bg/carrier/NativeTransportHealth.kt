@@ -15,7 +15,11 @@ internal class NativeTransportHealth(private val clock: () -> Long = { System.na
     private var serverRestartAt = 0L
     private var wrapTimeouts = 0
     private var workers: Int? = null
+    // Dispatcher totals arrive before periodic statistics. Only the WDTT
+    // startup gate uses them. Keep the watchdog on its original signals.
+    private var dispatcherWorkers: Int? = null
     companion object {
+        private val dispatcherTotal = Regex("""\[ДИСП] Воркер #\d+ (?:зарегистрирован \(всего|отключён \(осталось): (\d+)\)$""")
         fun isRouteError(line: String): Boolean =
             line.contains("software caused connection abort", true) ||
             line.contains("network is unreachable", true) || line.contains("no route to host", true) ||
@@ -34,7 +38,11 @@ internal class NativeTransportHealth(private val clock: () -> Long = { System.na
     private val active = Regex("(?:Активных:\\s*|\\bactive=)([0-9]+)", RegexOption.IGNORE_CASE)
 
     @Synchronized fun accept(line: String): NativeConnectionStage {
+        if (line.contains("[ДИСП]")) {
+            dispatcherTotal.find(line)?.groupValues?.get(1)?.toIntOrNull()?.let { dispatcherWorkers = it }
+        }
         active.find(line)?.groupValues?.get(1)?.toIntOrNull()?.let { count ->
+            dispatcherWorkers = null
             if (count == 0 && workers != 0) zeroSince = clock()
             workers = count
             lastStats = clock()
@@ -89,7 +97,7 @@ internal class NativeTransportHealth(private val clock: () -> Long = { System.na
     }
 
     /** WDTT Plus reports the number of workers that are actually carrying the tunnel. */
-    @Synchronized fun hasAtLeastWorkers(count: Int): Boolean = (workers ?: 0) >= count
+    @Synchronized fun hasAtLeastWorkers(count: Int): Boolean = (dispatcherWorkers ?: workers ?: 0) >= count
 
     /** The original watchdog's verdict: three WRAP timeouts and no worker ever up after 30 s. */
     @Synchronized fun stalledFirstHandshake(): Boolean =
