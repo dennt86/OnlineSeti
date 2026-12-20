@@ -10,6 +10,17 @@ internal object DnsDiagnostics {
             "direct=${describe(settings.directDns)}; remote=${describe(settings.remoteDns)}; " +
             "underlying=${describe(settings.underlyingDns)}"
 
+    /** Inspect the final transport after Xray conversion, without logging resolver URLs. */
+    fun remoteChange(config: String, requested: String): String? {
+        if (describe(requested).substringBefore('/') !in setOf("udp", "quic")) return null
+        val remote = app.qthrone.mobile.outbound.json.JsonInput.parseObjectOrNull(config)
+            ?.obj("dns")?.array("servers")?.filterIsInstance<app.qthrone.mobile.outbound.json.JsonObject>()
+            ?.firstOrNull { it.string("tag") == "dns-remote" } ?: return null
+        val type = remote.string("type")
+        if (type != "https") return null
+        return "Remote DNS transport changed: ${describe(requested)} -> ${describe("https://" + remote.string("server"))}"
+    }
+
     fun describe(address:String):String {
         if(address.isBlank() || address.startsWith("local")) return "system"
         val scheme=if("://" in address) address.substringBefore("://").lowercase() else "udp"

@@ -68,6 +68,7 @@ object AutoSelectorRuntime {
 
         /** Polls at once: an action was applied or the screen came on. */
         val kick = Channel<Unit>(Channel.CONFLATED)
+        val switches = ArrayDeque<String>()
         var sample: AutoSelectorCore.Sample? = null
         var exhaustedSinceMs = 0L
         var exhaustionRecheckInFlight = false
@@ -511,6 +512,23 @@ object AutoSelectorRuntime {
             initialObservation = previousTag == null
             if (previousTag != null && (previousTag != sample.selectedTag || previousSwitchMs != sample.lastSwitchMs)) {
                 selectionChanged = previousTag to sample.selectedTag
+                val next = sample.selectedTag
+                if (previousTag.isNotBlank() && next.isNotBlank() && previousTag != next) {
+                    fun label(tag: String) = run.names[run.build.members[tag]]?.takeIf { it.isNotBlank() }
+                        ?.replace('\n', ' ')?.take(36) ?: tag.take(36)
+                    val at = java.text.SimpleDateFormat("HH:mm:ss", java.util.Locale.ROOT)
+                        .format(java.util.Date(sample.lastSwitchMs.takeIf { it > 0 } ?: now))
+                    val reason = when (sample.lastSwitchReason) {
+                        "mobile latency policy" -> "качество мобильной связи"
+                        "failover succeeded" -> "резерв после сбоя"
+                        "cellular reserve priority" -> "приоритет резерва"
+                        "best available" -> "лучший доступный узел"
+                        "fallback: no qualified member" -> "нет проверенных узлов"
+                        else -> "смена узла"
+                    }
+                    if (run.switches.size >= 5) run.switches.removeFirst()
+                    run.switches.addLast("$at  ${label(previousTag)} → ${label(next)} · $reason")
+                }
             }
             run.lastObservedSelectedTag = sample.selectedTag
             run.lastObservedSwitchMs = sample.lastSwitchMs
@@ -713,6 +731,15 @@ object AutoSelectorRuntime {
                 selectedName = run.names[selectedId].orEmpty().ifEmpty { sample?.selectedTag.orEmpty() },
                 pinnedId = sample?.pinnedTag?.let(ids::get) ?: -1L,
                 lastSwitchMs = sample?.lastSwitchMs ?: 0,
+                switchHistory = run.switches.toList(),
+                mobileReport = if (run.cellular && sample != null && run.build.cellularPrimaryId != null) {
+                    val primary = run.build.cellularPrimaryId
+                    val reserves = run.build.cellularReserveIds
+                    sample.members.filter { ids[it.tag] == primary || ids[it.tag] in reserves }
+                        .sortedByDescending { it.selected }.take(3).joinToString("\n") {
+                            it.mobileLine(if (ids[it.tag] == primary) "WDTT Plus" else "MRTT")
+                        }
+                } else "",
                 lastSwitchReason = sample?.lastSwitchReason.orEmpty(),
                 membersTotal = ids.size,
                 suspended = sample?.suspended == true,

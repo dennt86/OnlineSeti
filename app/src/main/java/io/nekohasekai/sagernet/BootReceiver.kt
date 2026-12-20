@@ -44,7 +44,12 @@ class PackageReplacedReceiver : BroadcastReceiver() {
         if (intent.action != Intent.ACTION_MY_PACKAGE_REPLACED) return
         val resume = DataStore.resumeAfterUpdate
         if (resume != 0L) DataStore.resumeAfterUpdate = 0
-        val wanted = resume > 0 || DataStore.rememberEnable
+        val selected = DataStore.selectedProxy
+        val pid = DataStore.connectedProcessId.toInt()
+        val wanted = DataStore.rememberEnable || (resume > 0 && resume == selected) ||
+            (pid > 0 && selected == DataStore.currentProfile && DataStore.mobileConnectedAt > 0 &&
+                UpdateInterruption.interrupted(context, pid))
+        if (pid != android.os.Process.myPid()) DataStore.connectedProcessId = 0L
         if (wanted && DataStore.selectedProxy > 0 && (Build.VERSION.SDK_INT < 24 || SagerNet.user.isUserUnlocked)) {
             SagerNet.startService()
         }

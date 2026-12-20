@@ -574,11 +574,15 @@ class MobileDashboardFragment : ToolbarFragment() {
             if (profileType.isNotBlank()) appendLine("Транспорт: $profileType")
             appendLine("Активный узел: $selected")
             appendLine(selectorInfo)
+            if (active && !selector.suspended && selector.mobileReport.isNotBlank()) appendLine(selector.mobileReport)
             appendLine("Работает: $uptime")
             appendLine("Скорость: ↑ ${formatRate(if (active) traffic.txRate else 0)}  ↓ ${formatRate(if (active) traffic.rxRate else 0)}")
             append("За сессию: ↑ ${Formatter.formatFileSize(context, if (active) traffic.txTotal else 0)}  ↓ ${Formatter.formatFileSize(context, if (active) traffic.rxTotal else 0)}")
-            if (selector.lastSwitchMs > 0) appendLine("\nПоследнее переключение: ${AutoSelectorTexts.ago(context, selector.lastSwitchMs)}")
-            if (selector.lastSwitchReason.isNotBlank()) append("Причина переключения: ${if (selector.lastSwitchReason == "mobile latency policy") "автовыбор в мобильной сети" else selector.lastSwitchReason}")
+            if (selector.switchHistory.isNotEmpty()) {
+                append("\n\nПереключения за сеанс\n")
+                append(selector.switchHistory.asReversed().joinToString("\n"))
+            } else if (selector.lastSwitchMs > 0) appendLine("\nПоследнее переключение: ${AutoSelectorTexts.ago(context, selector.lastSwitchMs)}")
+            if (selector.switchHistory.isEmpty() && selector.lastSwitchReason.isNotBlank()) append("Причина переключения: ${if (selector.lastSwitchReason == "mobile latency policy") "автовыбор в мобильной сети" else selector.lastSwitchReason}")
             if (error != null) append("\n\nОшибка сервиса: $error")
         }
         if (!isAdded) return@launch

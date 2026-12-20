@@ -76,6 +76,9 @@ object CoreConfigs {
         moe.matsuri.nb4a.utils.CoreLog.write("[Info] "+DnsDiagnostics.summary(settings,providerRouting!=null))
         val generated = ConfigGenerator(profiles, settings, context, routing).build(profile.id, landing, front)
         if (!generated.ok) error(generated.error ?: "config generation failed")
+        DnsDiagnostics.remoteChange(generated.coreConfig, settings.remoteDns)?.let {
+            moe.matsuri.nb4a.utils.CoreLog.write("[Warning] $it")
+        }
         return generated
     }
 

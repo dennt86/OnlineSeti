@@ -137,8 +137,14 @@ class BaseService {
             if (state == s && msg == null) return
             moe.matsuri.nb4a.utils.CoreLog.write("[Info] VPN service: $state -> $s; profile=${proxy?.profile?.id ?: 0}; protocol=${proxy?.profile?.type ?: "none"}")
             if (!msg.isNullOrBlank()) moe.matsuri.nb4a.utils.CoreLog.write("[Error] VPN service: $msg")
-            if(s == State.Connected) DataStore.mobileConnectedAt = SystemClock.elapsedRealtime()
-            else if(s == State.Stopped) DataStore.mobileConnectedAt = 0L
+            if (s == State.Connected) {
+                DataStore.mobileConnectedAt = SystemClock.elapsedRealtime()
+                DataStore.connectedProcessId = android.os.Process.myPid().toLong()
+            } else if (s == State.Stopping || s == State.Stopped) {
+                DataStore.connectedProcessId = 0L
+                DataStore.mobileConnectedAt = 0L
+                if (s == State.Stopping) DataStore.resumeAfterUpdate = 0L
+            }
             if (s == State.Connected || s == State.Stopped) DataStore.waitingForPhysicalNetwork = false
             state = s
             DataStore.serviceState = s

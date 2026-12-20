@@ -753,6 +753,8 @@ class ConfigGenerator @JvmOverloads constructor(
             rejected = rejected,
             intervalSec = selector.intervalSec,
             warp = warpWrap,
+            cellularPrimaryId = members[pinnedTag]?.takeIf { tracked.wdttPlusPreferred },
+            cellularReserveIds = cellularReserveTags.strings().mapNotNull(members::get).toSet(),
         )
     }
 

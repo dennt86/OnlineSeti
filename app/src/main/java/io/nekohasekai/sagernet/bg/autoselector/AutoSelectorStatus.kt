@@ -43,6 +43,8 @@ data class AutoSelectorStatus(
     val notice: String = "",
     val noticeAtMs: Long = 0,
     val selectedAverageMs: Int = 0,
+    val switchHistory: List<String> = emptyList(),
+    val mobileReport: String = "",
 ) {
 
     /** AutoSelectorMemberView. */
@@ -71,6 +73,21 @@ data class AutoSelectorStatus(
         val cooldownUntilMs: Long = 0,
         val lastError: String = "",
     ) {
+        fun mobileLine(protocol: String): String {
+            val label = when {
+                state == STATE_UNTESTED || probes == 0 -> "ожидает проверки"
+                lastError.contains("timeout", ignoreCase = true) -> "тайм-аут"
+                state == STATE_COOLDOWN -> "пауза"
+                state == STATE_DEAD -> "недоступен"
+                state == STATE_DEGRADED -> "нестабильно"
+                state == STATE_OK -> "доступен"
+                else -> "нет данных"
+            }
+            val latency = if (isUsable && averageMs > 0 && lastError.isBlank()) " · $averageMs мс" else ""
+            val role = if (selected) "выбран" else "резерв"
+            return "$protocol ($role) · $label$latency"
+        }
+
         val isDead: Boolean get() = state == STATE_DEAD
         val isUsable: Boolean get() = state == STATE_OK || state == STATE_DEGRADED
         val hasProblem: Boolean get() = state == STATE_DEAD || state == STATE_COOLDOWN || state == STATE_DEGRADED
@@ -142,6 +159,7 @@ data class AutoSelectorStatus(
             "core_phase" to corePhase,
             "selected_id" to selectedId,
             "selected_name" to selectedName,
+            "mobile_report" to mobileReport,
             "selected_average_ms" to selectedAverageMs,
             "pinned_id" to pinnedId,
             "last_switch_ms" to lastSwitchMs,
@@ -161,6 +179,7 @@ data class AutoSelectorStatus(
             "notice" to notice,
             "notice_at_ms" to noticeAtMs,
         )
+        obj["switch_history"] = JsonArray().also { a -> switchHistory.takeLast(5).forEach { a.add(it) } }
         obj["members"] = JsonArray().also { array -> members.forEach { array.add(it.toJson()) } }
         return obj.toCompact()
     }
@@ -196,10 +215,12 @@ data class AutoSelectorStatus(
                 corePhase = obj.string("core_phase"),
                 selectedId = if (obj.contains("selected_id")) obj.integer("selected_id") else -1,
                 selectedName = obj.string("selected_name"),
+                mobileReport = obj.string("mobile_report"),
                 selectedAverageMs = obj.int("selected_average_ms"),
                 pinnedId = if (obj.contains("pinned_id")) obj.integer("pinned_id") else -1,
                 lastSwitchMs = obj.integer("last_switch_ms"),
                 lastSwitchReason = obj.string("last_switch_reason"),
+                switchHistory = obj.array("switch_history").strings().takeLast(5),
                 membersTotal = obj.int("members_total"),
                 suspended = obj.bool("suspended"),
                 membersProbed = obj.int("members_probed"),

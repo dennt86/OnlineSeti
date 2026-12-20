@@ -40,7 +40,6 @@ abstract class BoxInstance(
     private val carrierProcesses = mutableListOf<app.qthrone.mobile.bg.carrier.CarrierPool.Lease>()
     private var nativeStatus:NativeConnectionStatus.Writer?=null
     private var nativeWatchdog:Job?=null
-
     val boxOrNull: Instance? get() = if (::box.isInitialized) box else null
     fun hasNativeCarriers() = ::config.isInitialized && config.carrierPlans.isNotEmpty()
 
@@ -94,22 +93,41 @@ abstract class BoxInstance(
             if(config.carrierPlans.any { it.kind.supportsServiceWatchdog }) {
                 nativeStatus=NativeConnectionStatus.Writer(profile.id).also { it.update(NativeConnectionStage.PREPARING) }
             }
-            for(plan in config.carrierPlans) {
-                val selectorWarmup = if (config.autoSelector != null &&
-                    plan.kind == app.qthrone.mobile.bg.carrier.CarrierKind.WDTTPLUS) 9 else 0
+            val selector = config.autoSelector
+            val primary = config.carrierPlans.firstOrNull {
+                it.profileId == selector?.cellularPrimaryId &&
+                    it.kind == app.qthrone.mobile.bg.carrier.CarrierKind.WDTTPLUS
+            }
+            val overlap = primary != null && selector?.cellularReserveIds?.isNotEmpty() == true
+            suspend fun acquire(plan: app.qthrone.mobile.bg.carrier.CarrierPlan, warmup: Int): Boolean {
                 try {
                     carrierProcesses.add(CarrierPool.acquire(
                         plan,
-                        minimumWorkersBeforeReady = selectorWarmup,
+                        minimumWorkersBeforeReady = warmup,
                         onStatus = { nativeStatus?.update(it) },
                     ))
-                } catch(error:Exception) {
+                    return true
+                } catch (error: Exception) {
                     if (error is kotlinx.coroutines.CancellationException) throw error
                     if (!app.qthrone.mobile.bg.carrier.NativeSessionPolicy.isOptionalAutoSelectorCarrier(
-                            config.autoSelector != null, plan.kind)) throw error
-                    Logs.w("[Auto selector] WDTT Plus member ${plan.profileId} could not start; keeping the other profiles available: ${error.readableMessage}")
+                            selector != null, plan.kind)) throw error
+                    Logs.w("[Auto selector] ${plan.kind} member ${plan.profileId} could not start: ${error.readableMessage}")
+                    return false
                 }
             }
+            // Start the primary alone. Once it owns its session, overlap only the
+            // worker warm-up with reserve startup. No probes until both finish.
+            val ready = overlap && primary != null && acquire(primary, 0)
+            warmUpWithReserves(
+                warmUp = { if (ready && primary != null) CarrierPool.warmUp(primary, 9) },
+                startOthers = {
+                    for (plan in config.carrierPlans) {
+                        if (overlap && plan === primary) continue
+                        acquire(plan, if (selector != null &&
+                            plan.kind == app.qthrone.mobile.bg.carrier.CarrierKind.WDTTPLUS) 9 else 0)
+                    }
+                },
+            )
             nativeStatus?.update(NativeConnectionStage.CONNECTED)
             loadConfig()
         } catch(error:Throwable) {
