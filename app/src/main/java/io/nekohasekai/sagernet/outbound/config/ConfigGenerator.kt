@@ -705,7 +705,9 @@ class ConfigGenerator @JvmOverloads constructor(
             members[tag] = member.id
             if (member.id == effectivePinnedId) pinnedTag = tag
             if (tracked.wdttPlusPreferred && member.outbound?.type == "mrtt") cellularReserveTags.add(tag)
-            if (member.latency != 0 && member.latencyAt > 0 && selector.resultValidityMins > 0) {
+            if (reuseSelectorLatency(member.outbound?.type, tracked.wdttPlusPreferred) &&
+                member.latency != 0 && member.latencyAt > 0 && selector.resultValidityMins > 0
+            ) {
                 val age = builtAt - member.latencyAt
                 if (age >= 0 && age <= selector.resultValidityMins.toLong() * 60) {
                     // rtt 0 is how the core reads "known bad" rather than "never measured".

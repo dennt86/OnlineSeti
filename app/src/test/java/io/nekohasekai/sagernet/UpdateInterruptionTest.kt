@@ -5,6 +5,16 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class UpdateInterruptionTest {
+    @Test fun pollingCannotRefreshAnOldPingOrPromoteATimeout() {
+        val ok = AutoSelectorStatus.Member(1, "pool", state = "ok", probes = 1,
+            averageMs = 1993, lastProbeMs = 100_999L, lastOkMs = 100_999L)
+        assertEquals(100L, ok.successfulProbeSeconds)
+        assertEquals(100L, ok.copy(lastOkMs = 115_000L).successfulProbeSeconds)
+        assertNull(ok.copy(lastProbeMs = 115_000L).successfulProbeSeconds)
+        assertNull(ok.copy(state = "degraded", lastError = "timeout").successfulProbeSeconds)
+        assertNull(ok.copy(probes = 0).successfulProbeSeconds)
+    }
+
     @Test fun onlyMatchingPackageDeathCanResume() {
         assertTrue(UpdateInterruption.matches(33, 10, 100000, 99600))
         assertTrue(UpdateInterruption.matches(34, 16, 100000, 100020))

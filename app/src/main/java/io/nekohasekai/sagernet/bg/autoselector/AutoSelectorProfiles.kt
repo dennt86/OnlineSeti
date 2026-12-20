@@ -44,15 +44,15 @@ object AutoSelectorProfiles {
      * test columns stay. [profileIds] maps the members' tags to profiles.
      */
     fun saveHealth(profileIds: Map<String, Long>, members: List<AutoSelectorStatus.Member>) {
-        val at = System.currentTimeMillis() / 1000
         val dao = SagerDatabase.proxyDao
         SagerDatabase.instance.runInTransaction {
             for (member in members) {
                 val id = profileIds[member.tag] ?: continue
-                if (member.probes == 0) continue
+                if (member.probes == 0 || member.lastProbeMs < 1000) continue
+                val measuredAt = member.successfulProbeSeconds
                 when {
-                    member.isUsable && member.averageMs > 0 -> dao.updateLatency(id, member.averageMs, at, null)
-                    member.isDead -> dao.updateLatency(id, -1, at, member.lastError.ifEmpty { null })
+                    measuredAt != null -> dao.updateLatency(id, member.averageMs, measuredAt, null)
+                    member.isDead -> dao.updateLatency(id, -1, member.lastProbeMs / 1000, member.lastError.ifEmpty { null })
                 }
             }
         }

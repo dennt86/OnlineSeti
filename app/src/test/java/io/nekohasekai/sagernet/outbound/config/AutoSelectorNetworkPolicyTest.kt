@@ -9,6 +9,14 @@ import org.junit.Assert.assertEquals
 import org.junit.Test
 
 class AutoSelectorNetworkPolicyTest {
+    @Test fun mobileCarriersRequireLiveProbes() {
+        for (type in listOf("wdttplus", "mrtt")) {
+            assertEquals(false, reuseSelectorLatency(type, true))
+            assertEquals(true, reuseSelectorLatency(type, false))
+        }
+        assertEquals(true, reuseSelectorLatency("tuic", true))
+    }
+
     @Test
     fun cellularPrefersWdttPlusAndWifiExcludesCellularOnlyTransport() {
         val cellular = AutoSelectorPlanner(SelectorStore { selectorGroup(wdttPlusPreferred = true) }, { 1_000L })

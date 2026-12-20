@@ -536,10 +536,11 @@ object AutoSelectorRuntime {
                 val history = app.getSharedPreferences("recent_routes_${run.cellular}", 0).edit()
                 for (member in sample.members) {
                     val id = run.build.members[member.tag] ?: continue
+                    val measuredAt = member.successfulProbeSeconds
                     if (member.isDead) history.remove("time$id").remove("ms$id")
-                    else if (member.isUsable && member.averageMs > 0 && member.probes > 0 &&
-                        run.sample?.members?.firstOrNull { it.tag == member.tag }?.probes != member.probes) {
-                        history.putLong("time$id", System.currentTimeMillis() / 1000).putInt("ms$id", member.averageMs)
+                    else if (measuredAt != null &&
+                        run.sample?.members?.firstOrNull { it.tag == member.tag }?.lastProbeMs != member.lastProbeMs) {
+                        history.putLong("time$id", measuredAt).putInt("ms$id", member.averageMs)
                     }
                 }
                 history.apply()
@@ -726,7 +727,7 @@ object AutoSelectorRuntime {
                 corePhase = sample?.phase ?: "starting",
                 selectedId = selectedId,
                 selectedAverageMs = sample?.members?.firstOrNull {
-                    it.tag == sample.selectedTag && it.isUsable
+                    it.tag == sample.selectedTag && it.isUsable && it.lastError.isBlank()
                 }?.averageMs ?: 0,
                 selectedName = run.names[selectedId].orEmpty().ifEmpty { sample?.selectedTag.orEmpty() },
                 pinnedId = sample?.pinnedTag?.let(ids::get) ?: -1L,

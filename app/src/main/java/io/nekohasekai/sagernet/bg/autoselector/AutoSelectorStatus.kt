@@ -73,6 +73,12 @@ data class AutoSelectorStatus(
         val cooldownUntilMs: Long = 0,
         val lastError: String = "",
     ) {
+        // Preserve the actual measurement time across polling, shutdown and restart.
+        val successfulProbeSeconds: Long?
+            get() = if (isUsable && averageMs > 0 && probes > 0 && lastError.isBlank() &&
+                lastProbeMs >= 1000 && lastOkMs >= lastProbeMs
+            ) lastProbeMs / 1000 else null
+
         fun mobileLine(protocol: String): String {
             val label = when {
                 state == STATE_UNTESTED || probes == 0 -> "ожидает проверки"

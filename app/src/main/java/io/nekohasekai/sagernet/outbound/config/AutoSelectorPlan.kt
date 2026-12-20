@@ -59,6 +59,11 @@ class SelectorGroup(
     @JvmField val wdttPlusPreferred: Boolean = wdttPlusAllowed,
 )
 
+// A new carrier process builds a different tunnel. A saved RTT would be
+// replayed as its first probe and could qualify an untested reserve.
+internal fun reuseSelectorLatency(type: String?, cellular: Boolean): Boolean =
+    !cellular || (type != "wdttplus" && type != "mrtt")
+
 /** On cellular, WDTT Plus is the network-policy route and must not be displaced by generic latency probes. */
 internal fun effectivePinnedMember(
     configuredPinnedId: Long,
