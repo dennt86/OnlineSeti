@@ -29,6 +29,20 @@ class ScopedUrlProbeTest {
         })
     }
 
+    @Test fun quietRouteNeedsTwoIndependentExchangesWithinOneWindow() {
+        val window = MrttTrafficWindow()
+        assertFalse(window.sample(0L to 0L, 0L))
+        assertFalse(window.sample(12000L to 2000L, 1000L))
+        assertFalse(window.sample(12000L to 2000L, 4000L))
+        assertFalse(window.sample(18000L to 2000L, 5000L))
+        assertTrue(window.sample(19000L to 3000L, 6000L))
+        window.reset()
+        assertFalse(window.sample(19000L to 3000L, 7000L))
+        assertFalse(window.sample(25000L to 4000L, 8000L))
+        assertFalse(window.sample(31000L to 5000L, 9000L))
+        assertFalse(window.sample(37000L to 6000L, 25000L))
+    }
+
     @Test fun splitRequestAndResponseMustBelongToOneFreshWindow() {
         val window = MrttTrafficWindow()
         assertFalse(window.sample(0L to 0L, 0L))
@@ -43,6 +57,19 @@ class ScopedUrlProbeTest {
         assertFalse(window.sample(100000L to 2048L, 35001L))
         window.reset()
         assertFalse(window.sample(150000L to 4096L, 36000L))
+    }
+
+    @Test fun failoverConfirmsSameHostAndRespectsCustomUrl(): Unit = runBlocking {
+        val probe = MrttReadinessProbe()
+        val target = "http://www.google.com/generate_204"
+        val backup = "https://connectivitycheck.gstatic.com/generate_204"
+        val urls = mutableListOf<String>()
+        repeat(4) { probe.check(target) { urls.add(it); it == backup } }
+        assertEquals(listOf(target, mrttCheckUrl(target, true), backup, backup), urls)
+        probe.reset()
+        assertFalse(probe.check(target) { assertEquals(target, it); false })
+        val custom = "https://example.invalid/check"
+        repeat(4) { assertFalse(probe.check(custom) { assertEquals(custom, it); false }) }
     }
 
     @Test fun confirmOnWorkingProtocolEvenWhenOtherProtocolFails(): Unit = runBlocking {

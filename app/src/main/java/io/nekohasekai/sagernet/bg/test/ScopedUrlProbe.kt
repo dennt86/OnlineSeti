@@ -31,7 +31,16 @@ internal class MrttTrafficWindow {
             if (now < time || totals.first < last.first || totals.second < last.second) reset()
         }
         while (samples.isNotEmpty() && now - samples.first.first > 15_000L) samples.removeFirst()
-        val received = mrttPayloadReceived(samples.peekFirst()?.second, totals)
+        val baseline = samples.peekFirst()?.second
+        // A quiet tunnel can carry several small exchanges without a 32 KiB burst.
+        // Require independent bidirectional deltas, including a fresh final tick.
+        val received = mrttPayloadReceived(baseline, totals) ||
+            (baseline != null && samples.peekLast().second.first < totals.first &&
+                samples.any { (time, middle) ->
+                    now - time >= 2000L &&
+                        middle.first - baseline.first >= 4096L && middle.second - baseline.second >= 512L &&
+                        totals.first - middle.first >= 4096L && totals.second - middle.second >= 512L
+                })
         samples.addLast(now to totals)
         return received
     }
@@ -115,12 +124,20 @@ internal fun mrttCheckUrl(target: String, retry: Boolean): String =
 
 // Confirm a working endpoint on the same protocol. Only failures warrant a switch.
 internal class MrttReadinessProbe {
-    private var retry = false
-    fun reset() { retry = false }
+    private var attempt = 0
+    fun reset() { attempt = 0 }
 
     suspend fun check(target: String, probe: suspend (String) -> Boolean): Boolean {
-        val ok = try { probe(mrttCheckUrl(target, retry)) } catch (_: ProbeDeadlineExceeded) { false }
-        if (!ok) retry = !retry
+        // Both HTTP and HTTPS on the default host can stall on the same route.
+        // Never send a custom probe to a third party.
+        val standard = target == "http://www.google.com/generate_204"
+        val url = when {
+            !standard -> target
+            attempt == 2 -> "https://connectivitycheck.gstatic.com/generate_204"
+            else -> mrttCheckUrl(target, attempt == 1)
+        }
+        val ok = try { probe(url) } catch (_: ProbeDeadlineExceeded) { false }
+        if (!standard) reset() else if (!ok) attempt = (attempt + 1) % 3
         return ok
     }
 }
