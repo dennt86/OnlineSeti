@@ -35,6 +35,7 @@ import app.qthrone.mobile.bg.test.awaitMrttTraffic
 import app.qthrone.mobile.bg.test.confirmMrttHandover
 import app.qthrone.mobile.bg.test.measureMrttTraffic
 import app.qthrone.mobile.bg.test.mrttCheckUrl
+import app.qthrone.mobile.bg.test.mrttProbeCategory
 import app.qthrone.mobile.bg.test.awaitMrttRoute
 import app.qthrone.mobile.bg.test.MrttReadinessProbe
 import app.qthrone.mobile.database.DataStore
@@ -988,11 +989,15 @@ class BaseService {
                                     readiness.reset()
                                     return@awaitMrttTraffic false
                                 }
+                                val started = android.os.SystemClock.elapsedRealtime()
+                                var category = "deadline"
                                 val ok = readiness.check(DataStore.testUrl) { target ->
-                                    val result = UrlTestRunner.probeMrtt(proxy.box, target)
-                                    result.error.isEmpty() && result.latency >= 0 && result.measured && !result.connectOnly
+                                    category = mrttProbeCategory(UrlTestRunner.probeMrtt(proxy.box, target))
+                                    category == "ok"
                                 }
-                                if (!ok) Logs.w("MRTT HTTP readiness failed")
+                                val elapsed = android.os.SystemClock.elapsedRealtime() - started
+                                if (!ok) Logs.w("MRTT HTTP readiness failed reason=$category elapsedMs=$elapsed")
+                                else Logs.d("MRTT HTTP readiness passed elapsedMs=$elapsed")
                                 ok && network == SagerNet.underlyingNetwork && !DataStore.waitingForPhysicalNetwork
                             }
                         }

@@ -217,6 +217,55 @@ class ScopedUrlProbeTest {
         assertEquals(3, calls)
     }
 
+    @Test fun slowRecoveryChecksStayFrequentOnlyDuringTheFirstTwoMinutes(): Unit = runBlocking {
+        var clock = 0L
+        val waits = mutableListOf<Long>()
+        var attempts = 0
+        awaitMrttTraffic(pause = {
+            waits.add(it)
+            clock = if (attempts == 7) 120_000L else clock + it
+        }, confirm = true, nowMs = { clock }) {
+            clock += 5000L
+            ++attempts > 8
+        }
+        assertEquals(listOf(250L, 250L, 250L, 3000L, 3000L, 3000L, 3000L, 25000L, 1500L), waits)
+    }
+
+    @Test fun slowFailuresConsumeRetryBudgetButConfirmationsStaySpaced(): Unit = runBlocking {
+        var clock = 0L
+        var attempts = 0
+        val waits = mutableListOf<Long>()
+        awaitMrttTraffic(pause = { waits.add(it) }, confirm = true, nowMs = { clock }) {
+            clock += 5000L
+            ++attempts > 4
+        }
+        assertEquals(listOf(250L, 250L, 250L, 3000L, 1500L), waits)
+    }
+
+    @Test fun networkChangeCancelsOutstandingNativeRequest(): Unit = runBlocking {
+        val network = kotlinx.coroutines.flow.MutableStateFlow(1L)
+        var cancelled = false
+        var attempts = 0
+        withTimeout(2000L) {
+            awaitMrttTraffic(uplink = network) {
+                if (++attempts == 1) {
+                    network.value++
+                    try { awaitCancellation() } finally { cancelled = true }
+                }
+                true
+            }
+        }
+        assertTrue(cancelled)
+        assertEquals(2, attempts)
+    }
+
+    @Test fun readinessCategoriesNeverIncludeRawErrors() {
+        assertEquals("timeout", mrttProbeCategory(ProbeResult(1, error = "i/o timeout for private.invalid")))
+        assertEquals("other", mrttProbeCategory(ProbeResult(1, error = "private.invalid")))
+        assertEquals("connect_only", mrttProbeCategory(ProbeResult(1, connectOnly = true)))
+        assertEquals("ok", mrttProbeCategory(ProbeResult(1, latency = 123)))
+    }
+
     @Test fun mrttWaitsForTrafficAndCapsBackoff(): Unit = runBlocking {
         val waits = mutableListOf<Long>()
         var attempts = 0

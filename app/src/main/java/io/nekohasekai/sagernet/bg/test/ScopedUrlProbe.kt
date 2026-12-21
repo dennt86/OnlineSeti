@@ -1,5 +1,6 @@
 package app.qthrone.mobile.bg.test
 
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
@@ -105,6 +106,40 @@ internal suspend fun awaitMrttRoute(
     }
 }
 
+// Cancel only the stale request, even when its native callback never arrives.
+private suspend fun probeOnUplink(uplink: StateFlow<Long>, expected: Long, probe: suspend () -> Boolean) =
+    coroutineScope {
+        if (uplink.value != expected) return@coroutineScope false
+        val pending = async(start = CoroutineStart.UNDISPATCHED) { probe() }
+        if (pending.isCompleted) return@coroutineScope pending.await()
+        val changed = async { uplink.first { it != expected } }
+        try {
+            select<Boolean> {
+                changed.onAwait { false }
+                pending.onAwait { it }
+            }
+        } finally {
+            pending.cancel()
+            changed.cancel()
+        }
+    }
+
+internal fun mrttProbeCategory(result: ProbeResult): String {
+    val error = result.error.lowercase()
+    return when {
+        result.connectOnly -> "connect_only"
+        !result.measured -> "unmeasured"
+        error.isEmpty() && result.latency >= 0 -> "ok"
+        "no such host" in error || "lookup " in error -> "dns"
+        "deadline" in error || "timeout" in error -> "timeout"
+        "certificate" in error || "tls" in error -> "tls"
+        "reset" in error -> "reset"
+        "refused" in error -> "refused"
+        "canceled" in error || "cancelled" in error -> "cancelled"
+        else -> "other"
+    }
+}
+
 // Keep the TUN in place during an outage. Retry only the existing proxy, never the VK login.
 internal suspend fun awaitMrttTraffic(
     pause: suspend (Long) -> Unit = { kotlinx.coroutines.delay(it) },
@@ -112,21 +147,27 @@ internal suspend fun awaitMrttTraffic(
     payload: suspend () -> Boolean = { false },
     uplink: StateFlow<Long>? = null,
     reset: suspend () -> Unit = {},
+    nowMs: () -> Long = { System.nanoTime() / 1_000_000L },
     probe: suspend () -> Boolean,
 ) {
     var backoff = 1000L
     var previousSuccess = false
     var generation = uplink?.value
+    var recoveryStart = nowMs()
     while (true) {
         coroutineContext.ensureActive()
         val current = uplink?.value
         if (generation != current) {
             generation = current
+            recoveryStart = nowMs()
             previousSuccess = false
             backoff = 1000L
             reset()
         }
-        val ready = try { probe() } catch (_: ProbeDeadlineExceeded) { false }
+        val started = nowMs()
+        val ready = try {
+            if (uplink == null || current == null) probe() else probeOnUplink(uplink, current, probe)
+        } catch (_: ProbeDeadlineExceeded) { false }
         if (generation != uplink?.value) continue
         val received = payload()
         if (generation != uplink?.value) continue
@@ -134,7 +175,19 @@ internal suspend fun awaitMrttTraffic(
         if (ready && (!confirm || previousSuccess)) return
         previousSuccess = ready
         if (ready) backoff = 1000L
-        val wait = if (ready) 1500L else backoff
+        // The retry interval includes time spent waiting for a slow response.
+        // Leave fast failures on the existing schedule and space confirmations apart.
+        val finished = nowMs()
+        val elapsed = (finished - started).coerceAtLeast(0L)
+        // A native worker may have reconnected while the HTTP request was stalled.
+        // During initial recovery sample at least once per 8 s after slow failures.
+        val interval = if (confirm && elapsed >= 1000L && finished - recoveryStart < 120_000L)
+            backoff.coerceAtMost(8000L) else backoff
+        val wait = when {
+            ready -> 1500L
+            elapsed < 250L -> backoff
+            else -> (interval - elapsed).coerceAtLeast(250L)
+        }
         if (uplink == null) pause(wait)
         else withTimeoutOrNull(wait) { uplink.first { it != generation } }
         if (!ready) backoff = (backoff * 2).coerceAtMost(30000L)
