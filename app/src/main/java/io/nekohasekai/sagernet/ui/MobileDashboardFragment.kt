@@ -588,7 +588,12 @@ class MobileDashboardFragment : ToolbarFragment() {
         if (!isAdded) return@launch
         MobileAlertDialogBuilder(context)
             .setTitle("Диагностика подключения")
-            .setMessage(report)
+            .apply {
+                val points = selector.latencyHistory
+                if (active && selector.active && !selector.suspended && points.size >= 2) {
+                    setView(latencyReport(context, points, report))
+                } else setMessage(report)
+            }
             .setNeutralButton(if (active) "Проверить связь" else "Подключить VPN") { _, _ ->
                 val host = activity as? MainActivity ?: return@setNeutralButton
                 if (!DataStore.serviceState.connected) {
@@ -620,6 +625,51 @@ class MobileDashboardFragment : ToolbarFragment() {
             .setPositiveButton(android.R.string.ok, null)
             .show()
         }
+    }
+
+    private fun latencyReport(ctx: Context, points: List<Int>, report: String): View {
+        val max = points.maxOrNull()?.coerceAtLeast(1) ?: 1
+        val success = points.filter { it > 0 }
+        val range = if (success.isEmpty()) "нет ответов" else "${success.minOrNull()}–$max мс"
+        val label = "Средний пинг · $range"
+        val summary = "Проверок ${points.size} · сбоев ${points.size - success.size} · новые справа"
+        val column = LinearLayout(ctx).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(24), dp(12), dp(24), dp(8))
+        }
+        fun line(value: String, size: Float, color: Int) = TextView(ctx).apply {
+            text = value
+            textSize = size
+            setTextColor(color)
+        }
+        column.addView(line(label, 15f, MobilePalette.text).apply { setTypeface(typeface, Typeface.BOLD) })
+        val bar = green
+        val failure = if (MobilePalette.light) Color.rgb(183, 46, 57) else Color.rgb(255, 116, 121)
+        val grid = lineColor
+        column.addView(object : View(ctx) {
+            private val paint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG)
+            override fun onDraw(canvas: android.graphics.Canvas) {
+                val step = width / points.size.toFloat()
+                val base = height - dp(6).toFloat()
+                paint.color = grid
+                canvas.drawLine(0f, base, width.toFloat(), base, paint)
+                val half = minOf(step * 0.34f, dp(7).toFloat())
+                points.forEachIndexed { index, ms ->
+                    val x = step * (index + 0.5f)
+                    if (ms == 0) {
+                        paint.color = failure
+                        canvas.drawCircle(x, base - half, half, paint)
+                    } else {
+                        paint.color = bar
+                        val h = maxOf(dp(4).toFloat(), (base - dp(8)) * ms / max)
+                        canvas.drawRoundRect(x - half, base - h, x + half, base, half / 2, half / 2, paint)
+                    }
+                }
+            }
+        }, LinearLayout.LayoutParams(-1, dp(64)))
+        column.addView(line(summary, 13f, MobilePalette.muted))
+        column.addView(line(report, 15f, MobilePalette.text).apply { setPadding(0, dp(16), 0, 0) })
+        return ScrollView(ctx).apply { addView(column) }
     }
 
     private fun formatRate(bytesPerSecond: Long): String =

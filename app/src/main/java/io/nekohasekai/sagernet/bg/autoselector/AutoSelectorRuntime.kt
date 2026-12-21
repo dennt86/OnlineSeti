@@ -69,6 +69,7 @@ object AutoSelectorRuntime {
         /** Polls at once: an action was applied or the screen came on. */
         val kick = Channel<Unit>(Channel.CONFLATED)
         val switches = ArrayDeque<String>()
+        val latency = RouteLatencyHistory(System.currentTimeMillis())
         var sample: AutoSelectorCore.Sample? = null
         var exhaustedSinceMs = 0L
         var exhaustionRecheckInFlight = false
@@ -538,6 +539,7 @@ object AutoSelectorRuntime {
                 }
                 history.apply()
             }
+            run.latency.observe(sample.selectedTag, sample.members.firstOrNull { it.tag == sample.selectedTag }, sample.suspended)
             run.sample = sample
             for (member in sample.members) {
                 val signature = listOf(
@@ -726,6 +728,7 @@ object AutoSelectorRuntime {
                 pinnedId = sample?.pinnedTag?.let(ids::get) ?: -1L,
                 lastSwitchMs = sample?.lastSwitchMs ?: 0,
                 switchHistory = run.switches.toList(),
+                latencyHistory = run.latency.snapshot(),
                 mobileReport = if (run.cellular && sample != null && run.build.cellularPrimaryId != null) {
                     val primary = run.build.cellularPrimaryId
                     val reserves = run.build.cellularReserveIds

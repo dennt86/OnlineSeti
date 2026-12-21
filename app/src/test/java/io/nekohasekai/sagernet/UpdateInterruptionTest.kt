@@ -5,6 +5,27 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class UpdateInterruptionTest {
+    @Test fun historyDropsCachedAndRepeatedProbesAndResetsOnHandover() {
+        val h = app.qthrone.mobile.bg.autoselector.RouteLatencyHistory(1000)
+        fun record(at: Long, ok: Long = at, tag: String = "a", paused: Boolean = false) =
+            h.observe(tag, AutoSelectorStatus.Member(1, tag, averageMs = 120, probes = 1,
+                lastProbeMs = at, lastOkMs = ok), paused)
+        record(600)
+        record(700)
+        record(1100)
+        record(1100)
+        record(1200, 1100)
+        assertEquals(listOf(120, 0), h.snapshot())
+        assertEquals(h.snapshot(), AutoSelectorStatus.parse(AutoSelectorStatus(latencyHistory = h.snapshot()).toJson()).latencyHistory)
+        repeat(30) { record(1300L + it) }
+        assertEquals(24, h.snapshot().size)
+        record(1400, tag = "b")
+        assertTrue(h.snapshot().isEmpty())
+        record(1500, tag = "b")
+        record(1600, tag = "b", paused = true)
+        assertTrue(h.snapshot().isEmpty())
+    }
+
     @Test fun diagnosticsSeparateProbeWindowFromConnectionErrors() {
         val member = AutoSelectorStatus.Member(1, "pool", state = "degraded", selected = true,
             probes = 48, samples = 6, failures = 1, dialFail = 2, averageMs = 390)

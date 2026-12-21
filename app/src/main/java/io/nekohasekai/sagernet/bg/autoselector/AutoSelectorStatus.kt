@@ -45,6 +45,7 @@ data class AutoSelectorStatus(
     val selectedAverageMs: Int = 0,
     val switchHistory: List<String> = emptyList(),
     val mobileReport: String = "",
+    val latencyHistory: List<Int> = emptyList(),
 ) {
 
     /** AutoSelectorMemberView. */
@@ -190,6 +191,7 @@ data class AutoSelectorStatus(
             "notice" to notice,
             "notice_at_ms" to noticeAtMs,
         )
+        obj["latency_history"] = JsonArray().also { a -> latencyHistory.takeLast(24).forEach { a.add(it) } }
         obj["switch_history"] = JsonArray().also { a -> switchHistory.takeLast(5).forEach { a.add(it) } }
         obj["members"] = JsonArray().also { array -> members.forEach { array.add(it.toJson()) } }
         return obj.toCompact()
@@ -240,6 +242,9 @@ data class AutoSelectorStatus(
                 selectedId = if (obj.contains("selected_id")) obj.integer("selected_id") else -1,
                 selectedName = obj.string("selected_name"),
                 mobileReport = obj.string("mobile_report"),
+                latencyHistory = obj.array("latency_history").mapNotNull {
+                    (it as? Number)?.toInt()?.takeIf { ms -> ms >= 0 }
+                }.takeLast(24),
                 selectedAverageMs = obj.int("selected_average_ms"),
                 pinnedId = if (obj.contains("pinned_id")) obj.integer("pinned_id") else -1,
                 lastSwitchMs = obj.integer("last_switch_ms"),
@@ -263,4 +268,30 @@ data class AutoSelectorStatus(
             )
         }
     }
+}
+
+// Scoped to one selector run. Zero denotes a failed probe, never a zero RTT.
+internal class RouteLatencyHistory(private val startedMs: Long) {
+    private val values = ArrayDeque<Int>()
+    private var tag = ""
+    private var lastProbe = startedMs
+    fun observe(selected: String, member: AutoSelectorStatus.Member?, suspended: Boolean) {
+        if (selected != tag || suspended) {
+            values.clear()
+            lastProbe = maxOf(startedMs, member?.lastProbeMs ?: 0L)
+            tag = selected
+            return
+        }
+        if (member == null || member.tag != selected || member.probes == 0 || member.lastProbeMs <= lastProbe) return
+        lastProbe = member.lastProbeMs
+        val point = when {
+            member.lastOkMs < lastProbe -> 0
+            member.averageMs > 0 && member.lastError.isBlank() -> member.averageMs
+            else -> return
+        }
+        if (values.size == 24) values.removeFirst()
+        values.addLast(point)
+    }
+
+    fun snapshot() = values.toList()
 }
