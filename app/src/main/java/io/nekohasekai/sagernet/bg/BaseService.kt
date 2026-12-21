@@ -32,6 +32,7 @@ import app.qthrone.mobile.bg.proto.urlTestCurrent
 import app.qthrone.mobile.bg.test.TestEngine
 import app.qthrone.mobile.bg.test.UrlTestRunner
 import app.qthrone.mobile.bg.test.awaitMrttTraffic
+import app.qthrone.mobile.bg.test.confirmMrttHandover
 import app.qthrone.mobile.bg.test.measureMrttTraffic
 import app.qthrone.mobile.bg.test.mrttCheckUrl
 import app.qthrone.mobile.bg.test.awaitMrttRoute
@@ -1008,7 +1009,10 @@ class BaseService {
                         // One fresh start on a stalled handover. The retry consumes no new
                         // handover flag, so a failed test URL cannot cause a restart loop.
                         // Allow the native 15 s liveness check and another 5 s HTTP probe.
-                        if (mrttHandover && withTimeoutOrNull(21000L) { checkTraffic() } == null) {
+                        val stalled = mrttHandover && !confirmMrttHandover(data.mrttUplink, totals = {
+                            if (DataStore.waitingForPhysicalNetwork) null else proxy.looper?.proxyTotals(proxy)
+                        }) { checkTraffic() }
+                        if (stalled) {
                             ensureActive()
                             if (supersededStart() || data.state != State.Connecting) return@launch
                             if (!DataStore.waitingForPhysicalNetwork && data.networkChangeJob?.isActive != true) {

@@ -51,6 +51,28 @@ internal fun mrttPayloadReceived(before: Pair<Long, Long>?, after: Pair<Long, Lo
     before != null && after != null &&
         after.first - before.first >= 32768L && after.second - before.second >= 512L
 
+// Only extend the deadline. Partial traffic cannot by itself mark the VPN connected.
+internal suspend fun confirmMrttHandover(
+    uplink: StateFlow<Long>,
+    totals: suspend () -> Pair<Long, Long>?,
+    timeoutMs: Long = 21_000L,
+    check: suspend () -> Unit,
+): Boolean = coroutineScope {
+    val generation = uplink.value
+    val before = totals()
+    val pending = async { check() }
+    try {
+        if (withTimeoutOrNull(timeoutMs) { pending.await() } != null) return@coroutineScope true
+        val after = totals()
+        if (before == null || after == null || generation != uplink.value ||
+            after.first - before.first < 4096L || after.second - before.second < 512L
+        ) return@coroutineScope false
+        withTimeoutOrNull(timeoutMs) { pending.await() } != null
+    } finally {
+        pending.cancel()
+    }
+}
+
 // Keep sampling during a slow HTTP request and during its backoff. Each child
 // owns its own state. Losing probes are cancelled before the service continues.
 internal suspend fun awaitMrttRoute(

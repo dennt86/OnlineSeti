@@ -5,6 +5,29 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class ScopedUrlProbeTest {
+    @Test fun graceKeepsTheSameProbeButNeverConfirmsPartialTraffic(): Unit = runBlocking {
+        val uplink = kotlinx.coroutines.flow.MutableStateFlow(0L)
+        suspend fun run(rx: Long, tx: Long, changed: Boolean = false, finish: Boolean = true): Boolean {
+            var samples = 0
+            var starts = 0
+            val signal = CompletableDeferred<Unit>()
+            val ok = confirmMrttHandover(uplink, totals = {
+                if (++samples == 1) 0L to 0L else {
+                    if (changed) uplink.value++
+                    if (finish) signal.complete(Unit)
+                    rx to tx
+                }
+            }, timeoutMs = 100L) { starts++; signal.await() }
+            assertEquals(1, starts)
+            return ok
+        }
+        assertTrue(run(8192L, 1024L))
+        assertFalse(run(8192L, 0L))
+        assertFalse(run(0L, 1024L))
+        assertFalse(run(8192L, 1024L, changed = true))
+        assertFalse(run(8192L, 1024L, finish = false))
+    }
+
     @Test fun livePayloadCancelsHungHttpAndDiscardsOldNetworkBytes(): Unit = runBlocking {
         val uplink = kotlinx.coroutines.flow.MutableStateFlow(0L)
         var samples = 0
