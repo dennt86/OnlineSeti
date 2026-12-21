@@ -1,5 +1,7 @@
 package app.qthrone.mobile.bg
 
+import app.qthrone.mobile.BuildConfig
+
 import app.qthrone.mobile.appwidget.WidgetActionReceiver
 import android.app.Service
 import android.content.Context
@@ -131,6 +133,8 @@ class BaseService {
         val binder = Binder(this)
         var connectingJob: Job? = null
         var networkChangeJob: Job? = null
+        var mrttTestTimer: Job? = null
+        var mrttTestReturn: (() -> Boolean)? = null
         var mrttHandoverProfile: Long? = null
         val mrttUplink = kotlinx.coroutines.flow.MutableStateFlow(0L)
         var wdttAutoJsAuthJob: Job? = null
@@ -443,6 +447,14 @@ class BaseService {
          * from the notification or a widget never needs another foreground-service start from the background.
          */
         fun stopRunner(restart: Boolean = false, msg: String? = null, reason: String = "unspecified") {
+            if (BuildConfig.DEBUG && data.mrttTestReturn != null) {
+                data.mrttTestTimer?.cancel()
+                data.mrttTestTimer = null
+                data.mrttTestReturn = null
+                if (!restart || DataStore.selectedProxy != data.proxy?.profile?.id) {
+                    (this as Context).filesDir.resolve("mrtt-test-return").delete()
+                }
+            }
             if (!restart) data.mrttHandoverProfile = null
             DataStore.baseService = null
             DataStore.vpnService = null
@@ -588,6 +600,7 @@ class BaseService {
          * without the rule-sets when [ruleSets].
          */
         fun failRunner(message: String, dnsSettings: Boolean = false, geoSettings: Boolean = false, ruleSets: Boolean = false) {
+            if (BuildConfig.DEBUG && data.mrttTestReturn?.invoke() == true) return
             if (data.state != State.Stopping) {
                 DataStore.serviceError = message
                 DataStore.serviceErrorDns = dnsSettings
@@ -940,6 +953,31 @@ class BaseService {
                 data.notification = createNotification(title)
             } else {
                 runOnMainDispatcher { notification.refresh(title) }
+            }
+            if (BuildConfig.DEBUG && profile.type == "mrtt") {
+                val marker = filesDir.resolve("mrtt-test-return")
+                val plan = if (marker.isFile) runCatching {
+                    MrttTestReturn.parse(marker.readText(), profile.id, System.currentTimeMillis())
+                }.getOrNull() else null
+                if (plan != null) {
+                    val restore = {
+                        val target = SagerDatabase.proxyDao.getById(plan.selector)
+                        if (data.proxy !== proxy || !data.state.canStop || DataStore.selectedProxy != profile.id ||
+                            target == null || target.type != AutoSelectorProfiles.TYPE || target.outbound.invalid
+                        ) false else {
+                            marker.delete()
+                            Logs.i("MRTT debug test finished; restoring automatic selection")
+                            switchProfile(target.id)
+                            true
+                        }
+                    }
+                    data.mrttTestReturn = restore
+                    data.mrttTestTimer = CoroutineScope(Dispatchers.Main).launch {
+                        Logs.i("MRTT debug return armed")
+                        delay(plan.delayMs)
+                        restore()
+                    }
+                }
             }
             data.connectingJob = CoroutineScope(Dispatchers.Main).launch {
                 fun supersededStart(): Boolean {
