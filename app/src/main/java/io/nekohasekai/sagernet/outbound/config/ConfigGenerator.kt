@@ -822,11 +822,7 @@ class ConfigGenerator @JvmOverloads constructor(
         val headRules = JsonArray()
 
         if (!state.forTest) {
-            var remoteDnsObj = DnsServers.buildDnsObj(settings.remoteDns)
-            // Xray resolves through this server's transport and cannot carry udp or quic (:882-885).
-            if (state.proxyUsesXray && (remoteDnsObj.string("type") == "udp" || remoteDnsObj.string("type") == "quic")) {
-                remoteDnsObj = DnsServers.buildDnsObj(DnsServers.upgradeUdpDnsToDoH(remoteDnsObj.string("server")))
-            }
+            val remoteDnsObj = DnsServers.remote(settings.remoteDns, state.proxyUsesXray)
             remoteDnsObj["tag"] = Tags.DNS_REMOTE
             remoteDnsObj["domain_resolver"] = Tags.DNS_LOCAL
             remoteDnsObj["detour"] = Tags.PROXY

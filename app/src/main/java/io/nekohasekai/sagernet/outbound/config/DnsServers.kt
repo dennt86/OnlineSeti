@@ -107,9 +107,19 @@ internal object DnsServers {
         "94.140.15.15" to "https://94.140.15.15/dns-query",
     )
 
-    /** upgradeUdpDnsToDoH: a known resolver keeps its address, anything else becomes Google's DoH. */
-    @JvmStatic
-    fun upgradeUdpDnsToDoH(server: String): String = KNOWN_DOH[server] ?: "https://8.8.8.8/dns-query"
+    /** Keep the selected resolver when Xray needs a stream transport. */
+    fun remote(address: String, usesXray: Boolean): JsonObject {
+        val dns = buildDnsObj(address)
+        val type = dns.string("type")
+        if (!usesXray || type !in setOf("udp", "quic")) return dns
+        val defaultPort = if (type == "udp") 53 else 853
+        if (!dns.contains("server_port") || dns.int("server_port") == defaultPort) {
+            KNOWN_DOH[dns.string("server")]?.let { return buildDnsObj(it) }
+        }
+        // Never send a custom resolver's queries to an unrelated public service.
+        dns["type"] = if (type == "quic") "tls" else "tcp"
+        return dns
+    }
 }
 
 /** PredefinedDNSEntry (generate.h:72-76). */

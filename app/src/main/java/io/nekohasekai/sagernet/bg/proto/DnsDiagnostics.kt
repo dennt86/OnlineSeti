@@ -17,8 +17,8 @@ internal object DnsDiagnostics {
             ?.obj("dns")?.array("servers")?.filterIsInstance<app.qthrone.mobile.outbound.json.JsonObject>()
             ?.firstOrNull { it.string("tag") == "dns-remote" } ?: return null
         val type = remote.string("type")
-        if (type != "https") return null
-        return "Remote DNS transport changed: ${describe(requested)} -> ${describe("https://" + remote.string("server"))}"
+        if (type !in setOf("https", "tcp", "tls")) return null
+        return "Remote DNS transport changed: ${describe(requested)} -> ${describe("$type://" + remote.string("server"))}"
     }
 
     fun describe(address:String):String {
