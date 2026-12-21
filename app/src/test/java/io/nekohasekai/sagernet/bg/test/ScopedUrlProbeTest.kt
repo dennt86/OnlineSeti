@@ -82,6 +82,19 @@ class ScopedUrlProbeTest {
         assertFalse(window.sample(150000L to 4096L, 36000L))
     }
 
+    @Test fun onlyFirstDefaultProbeOnNewUplinkUsesShortBudget() {
+        val probe = MrttReadinessProbe()
+        val target = "http://www.google.com/generate_204"
+        assertEquals(5000, probe.nextTimeoutMs(target, false))
+        probe.reset()
+        assertEquals(5000, probe.nextTimeoutMs("https://check.invalid/", true))
+        probe.reset()
+        assertEquals(2000, probe.nextTimeoutMs(target, true))
+        repeat(4) { assertEquals(5000, probe.nextTimeoutMs(target, true)) }
+        probe.reset()
+        assertEquals(2000, probe.nextTimeoutMs(target, true))
+    }
+
     @Test fun failoverConfirmsSameHostAndRespectsCustomUrl(): Unit = runBlocking {
         val probe = MrttReadinessProbe()
         val target = "http://www.google.com/generate_204"

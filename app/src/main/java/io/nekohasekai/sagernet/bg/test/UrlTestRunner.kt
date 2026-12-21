@@ -184,11 +184,11 @@ internal class UrlTestRunner(session: TestSession) : LatencySweep(session) {
         val VK_TYPES = listOf("qwdtt","wdttplus","mrtt")
         val NATIVE_TYPES = VK_TYPES + listOf("openflux","olcrtc","dnstt","vaydns","slipstream","masterdns","s3bypass")
 
-        suspend fun probeMrtt(instance: app.qthrone.core.mobile.Instance, target: String): ProbeResult {
+        suspend fun probeMrtt(instance: app.qthrone.core.mobile.Instance, target: String, budgetMs: Int = 5000): ProbeResult {
             val request = TestRequest().apply {
                 testCurrent = true
                 url = target
-                timeoutMs = 5000
+                timeoutMs = budgetMs
                 maxConcurrency = 1
             }
             val result = AtomicReference<ProbeResult?>()

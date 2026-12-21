@@ -200,7 +200,19 @@ internal fun mrttCheckUrl(target: String, retry: Boolean): String =
 // Confirm a working endpoint on the same protocol. Only failures warrant a switch.
 internal class MrttReadinessProbe {
     private var attempt = 0
-    fun reset() { attempt = 0 }
+    private var firstRequest = true
+    fun reset() {
+        attempt = 0
+        firstRequest = true
+    }
+
+    // On handover a stale HTTP path can block the first HTTPS retry for 5 s.
+    // Keep the full budget for confirmation, subsequent attempts and custom targets.
+    fun nextTimeoutMs(target: String, handover: Boolean): Int {
+        val quick = handover && firstRequest && target == "http://www.google.com/generate_204"
+        firstRequest = false
+        return if (quick) 2000 else 5000
+    }
 
     suspend fun check(target: String, probe: suspend (String) -> Boolean): Boolean {
         // Both HTTP and HTTPS on the default host can stall on the same route.

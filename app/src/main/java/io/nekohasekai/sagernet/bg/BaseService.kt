@@ -1030,7 +1030,8 @@ class BaseService {
                                 val started = android.os.SystemClock.elapsedRealtime()
                                 var category = "deadline"
                                 val ok = readiness.check(DataStore.testUrl) { target ->
-                                    category = mrttProbeCategory(UrlTestRunner.probeMrtt(proxy.box, target))
+                                    val budget = readiness.nextTimeoutMs(target, mrttHandover)
+                                    category = mrttProbeCategory(UrlTestRunner.probeMrtt(proxy.box, target, budget))
                                     category == "ok"
                                 }
                                 val elapsed = android.os.SystemClock.elapsedRealtime() - started
