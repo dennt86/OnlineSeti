@@ -67,3 +67,35 @@ func TestLivenessNoEarlyRetryOnLegacyOrActiveLink(t *testing.T) {
 		t.Fatalf("received data should suppress retry %v", s.sent)
 	}
 }
+
+// A real pong arrives between ticks. At the second missed probe the
+// measured silence is still just under ten seconds.
+func TestLivenessRetryAfterFractionalRTT(t *testing.T) {
+	s := newSim(t)
+	s.l.notePong(s.now)
+	s.run(5*time.Second, false, false)
+	s.l.notePong(s.now.Add(200 * time.Millisecond))
+	s.run(13*time.Second, false, false)
+	if s.keepalivesBetween(16*time.Second, 18*time.Second) != 1 {
+		t.Fatalf("expected one early retry after delayed pong, got %v", s.sent)
+	}
+	// The retry takes another 2 seconds to come back. No later probe
+	// should be needed to save the stream.
+	if dead := s.run(2*time.Second, false, false); dead != 0 {
+		t.Fatalf("closed before retry response at %v", dead)
+	}
+	s.l.notePong(s.now)
+	if dead := s.run(4*time.Second, false, false); dead != 0 {
+		t.Fatalf("ignored retry response at %v", dead)
+	}
+}
+
+func TestLivenessFractionalRTTStillExpires(t *testing.T) {
+	s := newSim(t)
+	s.l.notePong(s.now)
+	s.run(5*time.Second, false, false)
+	s.l.notePong(s.now.Add(200 * time.Millisecond))
+	if dead := s.run(25*time.Second, false, false); dead != 21*time.Second {
+		t.Fatalf("retry changed the timeout: %v", dead)
+	}
+}
