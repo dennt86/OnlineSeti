@@ -230,6 +230,25 @@ class ScopedUrlProbeTest {
         assertEquals(3, calls)
     }
 
+    @Test fun fastHandoverFailuresCannotSleepThroughRecovery(): Unit = runBlocking {
+        var clock = 0L
+        val starts = mutableListOf<Long>()
+        awaitMrttTraffic(pause = { clock += it }, confirm = true, handover = true, nowMs = { clock }) {
+            starts.add(clock)
+            clock >= 16_000L
+        }
+        assertEquals(listOf(0L, 1000L, 3000L, 7000L, 11000L, 15000L, 19000L, 20500L), starts)
+    }
+
+    @Test fun handoverReturnsToOrdinaryBackoffAfterDeadline(): Unit = runBlocking {
+        var clock = 0L
+        val waits = mutableListOf<Long>()
+        awaitMrttTraffic(pause = { waits.add(it); clock += it }, confirm = true, handover = true, nowMs = { clock }) {
+            clock >= 24000L
+        }
+        assertEquals(listOf(1000L, 2000L, 4000L, 4000L, 4000L, 4000L, 4000L, 30000L, 1500L), waits)
+    }
+
     @Test fun slowRecoveryChecksStayFrequentOnlyDuringTheFirstTwoMinutes(): Unit = runBlocking {
         var clock = 0L
         val waits = mutableListOf<Long>()

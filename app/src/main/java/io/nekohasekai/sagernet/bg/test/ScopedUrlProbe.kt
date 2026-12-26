@@ -144,6 +144,7 @@ internal fun mrttProbeCategory(result: ProbeResult): String {
 internal suspend fun awaitMrttTraffic(
     pause: suspend (Long) -> Unit = { kotlinx.coroutines.delay(it) },
     confirm: Boolean = false,
+    handover: Boolean = false,
     payload: suspend () -> Boolean = { false },
     uplink: StateFlow<Long>? = null,
     reset: suspend () -> Unit = {},
@@ -185,6 +186,9 @@ internal suspend fun awaitMrttTraffic(
             backoff.coerceAtMost(8000L) else backoff
         val wait = when {
             ready -> 1500L
+            // Do not sleep through the handover deadline after fast failures.
+            handover && confirm && finished - recoveryStart < 21_000L ->
+                (interval.coerceAtMost(4000L) - elapsed).coerceAtLeast(250L)
             elapsed < 250L -> backoff
             else -> (interval - elapsed).coerceAtLeast(250L)
         }

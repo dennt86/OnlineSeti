@@ -1016,7 +1016,7 @@ class BaseService {
                         suspend fun checkHttp() {
                             var lastNetwork = SagerNet.underlyingNetwork
                             val readiness = MrttReadinessProbe()
-                            awaitMrttTraffic(confirm = true, uplink = data.mrttUplink, reset = {
+                            awaitMrttTraffic(confirm = true, handover = mrttHandover, uplink = data.mrttUplink, reset = {
                                 lastNetwork = SagerNet.underlyingNetwork
                                 readiness.reset()
                             }) {
