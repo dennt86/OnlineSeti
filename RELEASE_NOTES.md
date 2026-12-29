@@ -1,6 +1,17 @@
-OnlineSeti VPN 0.3.4
+OnlineSeti VPN 0.3.5
 
-- Новые профили WDTT Plus и MRTT без серверной привязки используют VK Teams без личного входа. Для существующих профилей сохранён прежний выбор режима.
-- Автовыбор на Wi-Fi сравнивает свежие замеры и учитывает потери и разброс задержки. Причина выбора видна на главном экране.
-- После обнаруженной смены сети старый пинг скрывается до нового подтверждённого замера. Отмена, тайм-аут и отказ авторизации отображаются отдельно.
-- В диагностике MRTT и WDTT Plus уточнён этап, на котором истекло время ожидания.
+## Русский
+
+- Если VPN выключен и сети нет, кнопка подключения отключается. На главной появляется подсказка, как вернуть связь.
+- На узком экране при крупном шрифте видны шестерёнка и показатели трафика. Длинные заголовки настроек переносятся, а в альбомной ориентации кнопка VPN помещается над нижней панелью.
+- При проверке обновлений без интернета приложение объясняет ошибку на выбранном языке. В небольшом окне диалог можно прокрутить до кнопок.
+- В Client убрали повтор заголовка в меню и перевели на английский оставшиеся русские подписи в настройках подписки.
+- Улучшили навигацию с TalkBack и клавиатуры на главной странице и в меню «Ещё».
+
+## English
+
+- When the VPN is off and no network is available, the connect button is disabled and the home screen explains how to get back online.
+- The settings button and traffic figures stay visible on narrow screens with large text. Long settings titles wrap, and the VPN button fits above the navigation bar in landscape.
+- Offline update checks show a message in the selected language. Scroll to reach the buttons in short windows.
+- Client no longer repeats a section heading in More. Subscription settings now use English labels when English is selected.
+- Improved TalkBack and keyboard navigation on the home screen and in More.
