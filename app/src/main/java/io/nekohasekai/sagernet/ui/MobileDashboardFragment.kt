@@ -58,6 +58,7 @@ class MobileDashboardFragment : ToolbarFragment() {
     private var transport = ""
     private var manualServerName = ""
     private var priorNetwork = ""
+    private var offline = false
     private var networkChangeAt = 0L
     private var powerIcon: ImageView? = null
     private var powerFrame: FrameLayout? = null
@@ -134,7 +135,7 @@ class MobileDashboardFragment : ToolbarFragment() {
         }, LinearLayout.LayoutParams(-2,-2).apply { marginStart = dp(7) })
         header.addView(View(context), LinearLayout.LayoutParams(0,1,1f))
         val gear = FrameLayout(context).apply {
-            contentDescription = "Ещё и настройки"
+            contentDescription = getString(R.string.ux_more_settings)
             setOnClickListener { (requireActivity() as MainActivity).displayFragment(MobileMoreFragment()) }
             addView(ImageView(context).apply {
                 setImageResource(R.drawable.ic_dashboard_gear)
@@ -167,7 +168,7 @@ class MobileDashboardFragment : ToolbarFragment() {
                 MobileFeedback.apply(this)
                 (requireActivity() as MainActivity).toggleService()
             }
-            contentDescription = "Переключить VPN"
+            contentDescription = getString(R.string.ux_toggle)
         }
         powerControl.setOnLongClickListener {
             if (!DataStore.serviceState.connected) return@setOnLongClickListener false
@@ -192,7 +193,7 @@ class MobileDashboardFragment : ToolbarFragment() {
             gravity = Gravity.CENTER_VERTICAL
             setPadding(dp(10), dp(7), dp(10), dp(7))
 
-            contentDescription = "Текущая скорость и трафик за сессию"
+            contentDescription = getString(R.string.ux_traffic)
         }
         fun trafficMetric(title: String, accent: Int, assign: (TextView) -> Unit): View {
             return LinearLayout(context).apply {
@@ -219,14 +220,14 @@ class MobileDashboardFragment : ToolbarFragment() {
             }, LinearLayout.LayoutParams(dp(1),dp(32)))
             trafficSummary.addView(trafficMetric(title,tint,assign),LinearLayout.LayoutParams(0,-2,1f))
         }
-        metric("↓ Приём", if (MobilePalette.light) green else PowerOrbit.Mode.WDTT.color) { trafficText = it }
-        metric("↑ Отдача", if (MobilePalette.light) 0xff6945ab.toInt() else PowerOrbit.Mode.MRTT.color) { upload = it }
-        metric("За сеанс", MobilePalette.muted) { sessionTrafficText = it }
+        metric(getString(R.string.ux_download), if (MobilePalette.light) green else PowerOrbit.Mode.WDTT.color) { trafficText = it }
+        metric(getString(R.string.ux_upload), if (MobilePalette.light) 0xff6945ab.toInt() else PowerOrbit.Mode.MRTT.color) { upload = it }
+        metric(getString(R.string.ux_session), MobilePalette.muted) { sessionTrafficText = it }
         val size = dp((resources.configuration.screenHeightDp * .333f).toInt().coerceIn(164, minOf(310, resources.configuration.screenWidthDp.coerceAtLeast(192) - 28)))
         connectCard.addView(powerControl,LinearLayout.LayoutParams(size,size))
         powerCaption = TextView(context).apply {
             setPadding(0,dp(3),0,0)
-            text = "VPN отключён"; textSize = 37f; gravity = Gravity.CENTER
+            text = getString(R.string.ux_disconnected); textSize = 37f; gravity = Gravity.CENTER
             setTextColor(MobilePalette.text); setTypeface(typeface, Typeface.BOLD)
         }
         connectCard.addView(powerCaption)
@@ -260,19 +261,19 @@ class MobileDashboardFragment : ToolbarFragment() {
             }, LinearLayout.LayoutParams(dp(28), dp(28)).apply { marginEnd = dp(12) })
             val labels = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL }
             vkAccountTitle = TextView(context).apply {
-                text = "Личный аккаунт VK"; textSize = 14f; setTextColor(MobilePalette.text)
+                text = getString(R.string.ux_vk); textSize = 14f; setTextColor(MobilePalette.text)
                 setTypeface(typeface, Typeface.BOLD); maxLines = 1
             }
             labels.addView(vkAccountTitle)
             vkAccountSummary = TextView(context).apply {
-                text = "Для режима VK Teams вход не нужен"; textSize = 11f
+                text = getString(R.string.ux_vk_optional); textSize = 11f
                 setTextColor(MobilePalette.muted); maxLines = 2
                 setPadding(0, dp(3), 0, 0)
             }
             labels.addView(vkAccountSummary)
             vkCard.addView(labels, LinearLayout.LayoutParams(0, -2, 1f))
             vkAccountAction = TextView(context).apply {
-                text = "Войти  ›"; textSize = 12f; setTextColor(green)
+                text = getString(R.string.ux_vk_login); textSize = 12f; setTextColor(green)
                 setTypeface(typeface, Typeface.BOLD)
             }
             vkCard.addView(vkAccountAction)
@@ -369,15 +370,15 @@ class MobileDashboardFragment : ToolbarFragment() {
             return value
         }
         if (BuildConfig.BUILD_TYPE == "client") {
-            availableValue = shortcut("Серверы","Выбрать",R.drawable.ic_mobile_globe,green) {
+            availableValue = shortcut(getString(R.string.ux_servers),getString(R.string.ux_select),R.drawable.ic_mobile_globe,green) {
                 (requireActivity() as MainActivity).selectPrimary(R.id.nav_mobile_servers)
             }
         } else {
-            routingValue = shortcut("Маршрутизация","По правилам",R.drawable.ic_mobile_route,PowerOrbit.Mode.MRTT.color) {
+            routingValue = shortcut(getString(R.string.ux_routing),getString(R.string.ux_rule_based),R.drawable.ic_mobile_route,PowerOrbit.Mode.MRTT.color) {
                 (requireActivity() as MainActivity).selectPrimary(R.id.nav_route)
             }
         }
-        shortcut("Диагностика","Проверить связь",R.drawable.ic_dashboard_pulse,MobilePalette.accent(context)) {
+        shortcut(getString(R.string.ux_diagnostics),getString(R.string.ux_check),R.drawable.ic_dashboard_pulse,MobilePalette.accent(context)) {
             showConnectionDiagnostics()
         }
         quick.minimumHeight = dp(80)
@@ -390,7 +391,7 @@ class MobileDashboardFragment : ToolbarFragment() {
             scaleType = ImageView.ScaleType.CENTER
             imageTintList = android.content.res.ColorStateList.valueOf(MobilePalette.muted)
             },FrameLayout.LayoutParams(dp(32),dp(32),Gravity.CENTER))
-            contentDescription = "Показать дополнительные настройки"
+            contentDescription = getString(R.string.ux_additional)
             setOnClickListener { scroll.smoothScrollTo(0, column.height) }
         }
         column.addView(more,LinearLayout.LayoutParams(-1,dp(48)).apply { gravity = Gravity.CENTER_HORIZONTAL })
@@ -433,14 +434,14 @@ class MobileDashboardFragment : ToolbarFragment() {
         }
 
         val compactSettings = LinearLayout(context).apply { orientation = LinearLayout.HORIZONTAL }
-        compactSettings.addView(summaryCard("ПРИЛОЖЕНИЯ", "Настроить") {
+        compactSettings.addView(summaryCard(getString(R.string.ux_apps), getString(R.string.ux_setup)) {
             startActivity(Intent(requireContext(), AppManagerActivity::class.java))
         }.also {
             appRoutingCard = it
             it.background = summaryTintSurface(MobilePalette.accent(context), Color.rgb(14, 45, 79), Color.rgb(235, 246, 252))
             appRoutingValue = it.tag as? TextView
         }, LinearLayout.LayoutParams(0, dp(78), 1f).apply { marginEnd = dp(5) })
-        compactSettings.addView(summaryCard("СЕРВИСЫ РФ", "Настроить") {
+        compactSettings.addView(summaryCard(getString(R.string.ux_services), getString(R.string.ux_setup)) {
             startActivity(Intent(requireContext(), RussianServicesActivity::class.java))
         }.also {
             it.background = summaryTintSurface(green, Color.rgb(13, 48, 47), Color.rgb(233, 248, 241))
@@ -457,7 +458,7 @@ class MobileDashboardFragment : ToolbarFragment() {
             text = "ⓘ"; textSize = 17f; setTextColor(MobilePalette.accent(context))
         }, LinearLayout.LayoutParams(dp(28), -2))
         support.addView(TextView(context).apply {
-            text = "Подписка и поддержка"; textSize = 13f; setTextColor(MobilePalette.text)
+            text = getString(R.string.ux_support); textSize = 13f; setTextColor(MobilePalette.text)
             setTypeface(typeface, Typeface.BOLD)
         }, LinearLayout.LayoutParams(0, -2, 1f))
         support.addView(TextView(context).apply { text = "›"; textSize = 22f; setTextColor(MobilePalette.muted) })
@@ -496,30 +497,34 @@ class MobileDashboardFragment : ToolbarFragment() {
         updateProfile(connected)
         val available = UpdateAvailability.isAvailable() || UpdateManager.state.value is UpdateManager.State.Available
         updateDot?.visibility = if (available) View.VISIBLE else View.GONE
-        (updateDot?.parent as? View)?.contentDescription = if (available) "Ещё · доступно обновление" else "Ещё и настройки"
+        (updateDot?.parent as? View)?.contentDescription = if (available) getString(R.string.ux_more_update) else getString(R.string.ux_more_settings)
         val cm = requireContext().getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
         val caps = cm.getNetworkCapabilities(cm.activeNetwork)
         MobileProbeNetwork.sample(requireContext())
+        offline = caps == null || (state.started && DataStore.waitingForPhysicalNetwork)
         val kind = when {
-            DataStore.waitingForPhysicalNetwork || caps == null -> "Нет сети"
+            caps == null || offline -> getString(R.string.ux_no_network)
             caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) -> "Wi-Fi"
-            caps.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR) -> "Мобильная сеть"
+            caps.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR) -> getString(R.string.ux_mobile)
             caps.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET) -> "Ethernet"
-            else -> "Сеть"
+            else -> getString(R.string.ux_network)
         }
         if (network?.text != kind) {
             network?.text = kind
-            networkIcon?.setImageResource(if (kind == "Мобильная сеть") R.drawable.ic_dashboard_bars else R.drawable.ic_mobile_globe)
-            if (kind != "Нет сети") {
+            networkIcon?.setImageResource(if (kind == getString(R.string.ux_mobile)) R.drawable.ic_dashboard_bars else R.drawable.ic_mobile_globe)
+            if (kind != getString(R.string.ux_no_network)) {
                 if (priorNetwork.isNotEmpty() && priorNetwork != kind && DataStore.serviceState.started) networkChangeAt = SystemClock.elapsedRealtime()
                 priorNetwork = kind
             }
         }
+        val canToggle = canToggleVpn(state, offline)
+        powerFrame?.isEnabled = canToggle
+        powerFrame?.alpha = if (canToggle) 1f else .55f
         powerFrame?.contentDescription = when (state) {
-            BaseService.State.Connected -> "Отключить VPN"
-            BaseService.State.Connecting -> "Подключение VPN"
-            BaseService.State.Stopping -> "Отключение VPN"
-            else -> "Подключить VPN"
+            BaseService.State.Connected -> getString(R.string.ux_off)
+            BaseService.State.Connecting -> getString(R.string.ux_connecting)
+            BaseService.State.Stopping -> getString(R.string.ux_stopping)
+            else -> if (offline) getString(R.string.ux_offline_hint) else getString(R.string.ux_on)
         }
         updateRoutingCard()
         updateSelector(lastStatus)
@@ -596,7 +601,7 @@ class MobileDashboardFragment : ToolbarFragment() {
                     setView(latencyReport(context, points, report))
                 } else setMessage(report)
             }
-            .setNeutralButton(if (active) "Проверить связь" else "Подключить VPN") { _, _ ->
+            .setNeutralButton(if (active) getString(R.string.ux_check) else getString(R.string.ux_on)) { _, _ ->
                 val host = activity as? MainActivity ?: return@setNeutralButton
                 if (!DataStore.serviceState.connected) {
                     if (!active && DataStore.serviceState == BaseService.State.Stopped) host.toggleService()
@@ -675,7 +680,7 @@ class MobileDashboardFragment : ToolbarFragment() {
     }
 
     private fun formatRate(bytesPerSecond: Long): String =
-        "${Formatter.formatFileSize(requireContext(), bytesPerSecond)}/с"
+        getString(R.string.ux_speed, Formatter.formatFileSize(requireContext(), bytesPerSecond))
 
     companion object {
         private data class TrafficSnapshot(val txRate: Long, val rxRate: Long, val txTotal: Long, val rxTotal: Long)
@@ -726,19 +731,19 @@ class MobileDashboardFragment : ToolbarFragment() {
                 }
             }
             vkAccountTitle?.text = when {
-                info.linked && info.autoJsTokenReady && !info.needsRelink -> "VK подключён · ${info.displayName}"
-                info.linked -> "Подтвердить вход VK"
-                else -> "Личный аккаунт VK"
+                info.linked && info.autoJsTokenReady && !info.needsRelink -> getString(R.string.ux_vk_linked, info.displayName)
+                info.linked -> getString(R.string.ux_vk_confirm)
+                else -> getString(R.string.ux_vk)
             }
             vkAccountAction?.text = when {
-                vkAccountReadyForSettings -> "Настройки  ›"
-                info.linked -> "Подтвердить  ›"
-                else -> "Войти  ›"
+                vkAccountReadyForSettings -> getString(R.string.ux_vk_settings)
+                info.linked -> getString(R.string.ux_vk_verify)
+                else -> getString(R.string.ux_vk_login)
             }
             vkAccountSummary?.text = when {
-                info.linked && info.autoJsTokenReady && !info.needsRelink -> "Аккаунт доступен для профилей с личным VK"
-                info.linked -> "Нужно подтвердить аккаунт для автоматических хешей"
-                else -> "Для режима VK Teams вход не нужен"
+                info.linked && info.autoJsTokenReady && !info.needsRelink -> getString(R.string.ux_vk_ready)
+                info.linked -> getString(R.string.ux_vk_needed)
+                else -> getString(R.string.ux_vk_optional)
             }
         }
     }
@@ -771,23 +776,24 @@ class MobileDashboardFragment : ToolbarFragment() {
         orbit?.mode = mode
         powerIcon?.imageTintList = android.content.res.ColorStateList.valueOf(if (mode == PowerOrbit.Mode.OFF) 0xffc7daee.toInt() else Color.WHITE)
         powerCaption?.text = when {
-            recovering -> "Ожидание сети"
-            missing -> "Нет доступных узлов"
-            waiting -> "Проверяем узлы…"
-            connected -> "VPN подключён"
-            state == BaseService.State.Connecting -> "Подключение…"
-            state == BaseService.State.Stopping -> "Отключение…"
-            else -> "VPN отключён"
+            recovering -> getString(R.string.ux_waiting)
+            missing -> getString(R.string.ux_no_nodes)
+            waiting -> getString(R.string.ux_checking)
+            connected -> getString(R.string.ux_connected)
+            state == BaseService.State.Connecting -> getString(R.string.ux_connecting_now)
+            state == BaseService.State.Stopping -> getString(R.string.ux_disconnecting_now)
+            else -> getString(R.string.ux_disconnected)
         }
         val now = SystemClock.elapsedRealtime()
         val duration = formatElapsed((now - DataStore.mobileConnectedAt).coerceAtLeast(0) / 1000)
         elapsed?.text = when {
-            recovering -> "Восстанавливаем соединение"
+            recovering -> getString(R.string.ux_restore_connection)
             state == BaseService.State.Connecting && !auto ->
                 connectionProgress(connectingStatus, DataStore.selectedProxy)
             connected -> "●  " + transport.ifBlank { "VPN" } + if (DataStore.mobileConnectedAt > 0) "  ·  $duration" else ""
-            state.started -> "Подождите…"
-            else -> "Нажмите, чтобы подключиться"
+            state.started || state == BaseService.State.Stopping -> getString(R.string.ux_wait)
+            offline -> getString(R.string.ux_offline_hint)
+            else -> getString(R.string.ux_tap)
         }
         elapsed?.setTextColor(if (MobilePalette.light || !connected) MobilePalette.muted else mode.color)
         val activeId = if (auto) value.selectedId else DataStore.selectedProxy
@@ -806,51 +812,51 @@ class MobileDashboardFragment : ToolbarFragment() {
         switchText?.visibility = if (connected && (recovering || networkChangeAt > 0 && now - networkChangeAt < 15000 ||
             auto)) View.VISIBLE else View.GONE
         if (auto) {
-            selectedServer?.text = value.selectedName.ifBlank { "Выбор сервера…" }
+            selectedServer?.text = value.selectedName.ifBlank { getString(R.string.ux_choosing) }
             val reason = when (value.lastSwitchReason.lowercase()) {
-                "stable wi-fi latency" -> "Стабильно ниже задержка на Wi-Fi"
-                "mobile latency policy" -> "Автовыбор в мобильной сети"
-                "failover succeeded" -> "Резерв после сбоя"
-                "initial" -> "Автовыбор"
-                "best available" -> "Лучший доступный узел"
-                "fallback: no qualified member" -> "Нет проверенных узлов"
-                else -> if (value.lastSwitchMs > 0) "Смена узла · " + AutoSelectorTexts.ago(requireContext(), value.lastSwitchMs) else "Автовыбор"
+                "stable wi-fi latency" -> getString(R.string.ux_latency)
+                "mobile latency policy" -> getString(R.string.ux_cellular)
+                "failover succeeded" -> getString(R.string.ux_fallback)
+                "initial" -> getString(R.string.ux_auto)
+                "best available" -> getString(R.string.ux_best)
+                "fallback: no qualified member" -> getString(R.string.ux_no_checked)
+                else -> if (value.lastSwitchMs > 0) getString(R.string.ux_switched, AutoSelectorTexts.ago(requireContext(), value.lastSwitchMs)) else getString(R.string.ux_auto)
             }
             switchText?.text = when {
-                value.suspended -> "Ожидание сети"
-                value.pinnedId > 0 -> "Узел закреплён вручную"
-                value.balance -> "Балансировка нагрузки"
-                networkChangeAt > 0 && now - networkChangeAt < 15000 -> "Смена сети · ${network?.text}"
-                else -> "$reason · доступно ${value.membersAlive} из ${value.membersTotal}"
+                value.suspended -> getString(R.string.ux_waiting)
+                value.pinnedId > 0 -> getString(R.string.ux_manual)
+                value.balance -> getString(R.string.ux_balance)
+                networkChangeAt > 0 && now - networkChangeAt < 15000 -> getString(R.string.ux_changed, network?.text)
+                else -> getString(R.string.ux_why, reason, value.membersAlive, value.membersTotal)
             }
-            if (value.membersTotal > 0) availableValue?.text = "${value.membersAlive} из ${value.membersTotal}"
+            if (value.membersTotal > 0) availableValue?.text = getString(R.string.ux_count, value.membersAlive, value.membersTotal)
         } else if (connected) {
             switchText?.text = when {
-                networkChangeAt > 0 && now - networkChangeAt < 15000 -> "Смена сети · ${network?.text}"
-                mode == PowerOrbit.Mode.WDTT && network?.text == "Мобильная сеть" -> "В приоритете WDTT"
-                else -> "Удерживайте кнопку для паузы"
+                networkChangeAt > 0 && now - networkChangeAt < 15000 -> getString(R.string.ux_changed, network?.text)
+                mode == PowerOrbit.Mode.WDTT && network?.text == getString(R.string.ux_mobile) -> getString(R.string.ux_priority)
+                else -> getString(R.string.ux_hold)
             }
             val key = DataStore.selectedProxy
             if (profileRefreshKey != key) {
                 profileRefreshKey = key
                 manualServerName = ""
-                selectedServer?.text = "Текущий профиль"
+                selectedServer?.text = getString(R.string.ux_current)
                 viewLifecycleOwner.lifecycleScope.launch {
                     val profile = withContext(Dispatchers.IO) { SagerDatabase.proxyDao.getById(key) }
                     if (profileRefreshKey == key && DataStore.serviceState.connected &&
                         DataStore.selectedProxy == key && !AutoSelectorClient.status.value.active
                     ) {
-                        manualServerName = profile?.displayName() ?: "Текущий профиль"
+                        manualServerName = profile?.displayName() ?: getString(R.string.ux_current)
                         selectedServer?.text = manualServerName
                     }
                 }
             } else if (manualServerName.isNotBlank()) {
-                selectedServer?.text = if (mode == PowerOrbit.Mode.WDTT && network?.text == "Мобильная сеть")
-                    "WDTT Plus в приоритете" else manualServerName
+                selectedServer?.text = if (mode == PowerOrbit.Mode.WDTT && network?.text == getString(R.string.ux_mobile))
+                    getString(R.string.ux_priority_plus) else manualServerName
             }
         } else {
-            selectedServer?.text = "Выбрать сервер"
-            switchText?.text = "Список профилей и проверка связи"
+            selectedServer?.text = getString(R.string.ux_choose)
+            switchText?.text = getString(R.string.ux_server_detail)
         }
     }
 
@@ -859,7 +865,7 @@ class MobileDashboardFragment : ToolbarFragment() {
         viewLifecycleOwner.lifecycleScope.launch {
             val count = withContext(Dispatchers.IO) { SagerDatabase.proxyDao.getAll().size }
             val status = AutoSelectorClient.status.value
-            availableValue?.text = if (status.active && status.membersTotal > 0) "${status.membersAlive} из ${status.membersTotal}" else "$count профилей"
+            availableValue?.text = if (status.active && status.membersTotal > 0) getString(R.string.ux_count, status.membersAlive, status.membersTotal) else getString(R.string.ux_profiles, count)
         }
         viewLifecycleOwner.lifecycleScope.launch {
             val route = withContext(Dispatchers.IO) {
@@ -870,12 +876,12 @@ class MobileDashboardFragment : ToolbarFragment() {
                 }.getOrNull()
             }
             val routeText = when {
-                route == null -> "Настроить"
-                route.second -> "По правилам"
-                route.first == app.qthrone.mobile.route.OutboundIds.DIRECT -> "Напрямую"
-                route.first == app.qthrone.mobile.route.OutboundIds.BLOCK -> "Блокировка"
-                route.first == app.qthrone.mobile.route.OutboundIds.WARP_BYPASS -> "Обход WARP"
-                else -> "Через прокси"
+                route == null -> getString(R.string.ux_setup)
+                route.second -> getString(R.string.ux_rule_based)
+                route.first == app.qthrone.mobile.route.OutboundIds.DIRECT -> getString(R.string.ux_direct)
+                route.first == app.qthrone.mobile.route.OutboundIds.BLOCK -> getString(R.string.ux_block)
+                route.first == app.qthrone.mobile.route.OutboundIds.WARP_BYPASS -> getString(R.string.ux_warp)
+                else -> getString(R.string.ux_proxy)
             }
             if (!(DataStore.proxyApps && DataStore.bypass)) routingValue?.text = routeText
         }
@@ -895,8 +901,8 @@ class MobileDashboardFragment : ToolbarFragment() {
             appRoutingValue?.text = if (selectedCount == 0) "Не выбрано" else "Через VPN · $selectedCount"
             appRoutingCard?.contentDescription = "Через VPN идут только приложения из списка. Нажмите, чтобы настроить."
         } else {
-            appRoutingValue?.text = "Все через VPN"
-            appRoutingCard?.contentDescription = "Все приложения используют VPN. Нажмите, чтобы настроить исключения."
+            appRoutingValue?.text = getString(R.string.ux_all)
+            appRoutingCard?.contentDescription = getString(R.string.ux_apps_hint)
         }
     }
 
@@ -907,7 +913,7 @@ class MobileDashboardFragment : ToolbarFragment() {
             apps && sites -> "Приложения + сайты"
             apps -> "Приложения"
             sites -> "Сайты · мобильная сеть"
-            else -> "Не настроено"
+            else -> getString(R.string.ux_unconfigured)
         }
     }
 
@@ -965,4 +971,10 @@ class MobileDashboardFragment : ToolbarFragment() {
         vkAccountReadyForSettings = false
         super.onDestroyView()
     }
+}
+
+internal fun canToggleVpn(state: BaseService.State, offline: Boolean): Boolean = when (state) {
+    BaseService.State.Connected, BaseService.State.Connecting -> true
+    BaseService.State.Stopping -> false
+    BaseService.State.Idle, BaseService.State.Stopped -> !offline
 }

@@ -343,7 +343,7 @@ class MobileHomeFragment : ToolbarFragment() {
                 if (serversOnly) {
                     header.getChildAt(0).visibility = View.INVISIBLE
                     header.getChildAt(1).visibility = View.GONE
-                    header.addView(text("Серверы", 20f).apply {
+                    header.addView(text(getString(app.qthrone.mobile.R.string.ux_servers), 20f).apply {
                         setTypeface(null, Typeface.BOLD); setPadding(dp(12), 0, 0, 0)
                     }, 0, LinearLayout.LayoutParams(0, dp(48), 1f))
                 }
@@ -356,7 +356,7 @@ class MobileHomeFragment : ToolbarFragment() {
                 column.addView(text("Onlineseti VPN", 22f).apply {
                     gravity = Gravity.CENTER; setTypeface(null, Typeface.BOLD)
                 }.apply { if (serversOnly) visibility = View.GONE })
-                column.addView(action(if (hasServers) "Подписка и поддержка" else "Получить подписку в Telegram") {
+                column.addView(action(if (hasServers) getString(app.qthrone.mobile.R.string.ux_support) else getString(app.qthrone.mobile.R.string.ux_get_sub)) {
                     runCatching { startActivity(Intent(Intent.ACTION_VIEW, android.net.Uri.parse(OnlinesetiLinks.BOT))) }
                         .onFailure { android.widget.Toast.makeText(requireContext(), "Откройте @onlineseti_bot в Telegram", android.widget.Toast.LENGTH_LONG).show() }
                 })

@@ -80,7 +80,15 @@ object UpdateChecker {
         find(context)
     } catch (e: Exception) {
         Logs.w("Update check failed", e)
-        Result.Failed(e.readableMessage)
+        val message = when (e) {
+            is java.net.UnknownHostException -> {
+                val network = context.getSystemService(android.net.ConnectivityManager::class.java)?.activeNetwork
+                context.getString(if (network == null) R.string.ux_update_offline else R.string.ux_update_dns)
+            }
+            is java.net.SocketTimeoutException -> context.getString(R.string.ux_update_timeout)
+            else -> e.readableMessage
+        }
+        Result.Failed(message)
     }
 
     private fun find(context: Context): Result {

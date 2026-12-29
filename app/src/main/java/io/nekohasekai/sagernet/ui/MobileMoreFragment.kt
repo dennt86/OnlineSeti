@@ -75,7 +75,7 @@ class MobileMoreFragment : ToolbarFragment() {
             setOnClickListener { parentFragmentManager.popBackStack() }
         }, LinearLayout.LayoutParams(dp(48), dp(48)))
         header.addView(TextView(context).apply {
-            text = "Ещё"
+            text = getString(R.string.ux_more)
             textSize = 27f
             setTextColor(MobilePalette.text)
             setTypeface(typeface, Typeface.BOLD)
@@ -83,7 +83,7 @@ class MobileMoreFragment : ToolbarFragment() {
         })
         root.addView(header)
         root.addView(TextView(context).apply {
-            text = "Инструменты и параметры OnlineSeti VPN"
+            text = getString(R.string.ux_tools)
             textSize = 14f
             setTextColor(MobilePalette.muted)
             setPadding(dp(2), 0, 0, dp(17))
@@ -186,41 +186,41 @@ class MobileMoreFragment : ToolbarFragment() {
 
         val host = requireActivity() as MainActivity
         section(
-            if (BuildConfig.BUILD_TYPE == "client") "ПРИЛОЖЕНИЕ" else "ПОДКЛЮЧЕНИЕ",
-            if (BuildConfig.BUILD_TYPE == "client") "Основные параметры приложения" else "Параметры сети и правила маршрутов",
+            if (BuildConfig.BUILD_TYPE == "client") getString(R.string.ux_preferences) else getString(R.string.ux_connection),
+            if (BuildConfig.BUILD_TYPE == "client") getString(R.string.ux_general) else getString(R.string.ux_network_settings),
         )
-        entry(R.drawable.ic_mobile_settings, "Настройки", "DNS, оформление и обновления") {
+        entry(R.drawable.ic_mobile_settings, getString(R.string.ux_settings), getString(R.string.ux_dns)) {
             host.displayFragmentWithId(R.id.nav_settings)
         }
         if (BuildConfig.BUILD_TYPE != "client") {
-            entry(R.drawable.ic_mobile_route, "Маршрутизация", "Правила для сайтов, IP и приложений") {
+            entry(R.drawable.ic_mobile_route, getString(R.string.ux_routing), getString(R.string.ux_rules)) {
                 host.selectPrimary(R.id.nav_route)
             }
         }
 
         section(
-            if (BuildConfig.BUILD_TYPE == "client") "ДАННЫЕ" else "ДАННЫЕ И ДИАГНОСТИКА",
-            if (BuildConfig.BUILD_TYPE == "client") "Сохранение настроек и профилей" else "Резервные копии и сведения о работе",
+            if (BuildConfig.BUILD_TYPE == "client") getString(R.string.ux_data) else getString(R.string.ux_diagnostic_data),
+            if (BuildConfig.BUILD_TYPE == "client") getString(R.string.ux_save) else getString(R.string.ux_backup_info),
         )
-        entry(R.drawable.ic_mobile_backup, "Резервная копия", "Сохранить или восстановить профили") {
+        entry(R.drawable.ic_mobile_backup, getString(R.string.ux_backup), getString(R.string.ux_restore)) {
             host.displayFragmentWithId(R.id.nav_tools)
         }
         if (BuildConfig.BUILD_TYPE != "client") {
-            entry(R.drawable.ic_mobile_logs, "Журнал событий", "Посмотреть ошибки и ход подключения") {
+            entry(R.drawable.ic_mobile_logs, getString(R.string.ux_logs), getString(R.string.ux_log_info)) {
                 host.displayFragmentWithId(R.id.nav_logcat)
             }
         }
 
-        section("ПРИЛОЖЕНИЕ")
+        section(getString(R.string.ux_application))
         if (BuildConfig.DEBUG) {
-            entry(R.drawable.ic_mobile_info, "Тестовый стенд MRTT", "Проверить ключ устройства и статус VK") {
+            entry(R.drawable.ic_mobile_info, getString(R.string.ux_lab), getString(R.string.ux_key)) {
                 startActivity(android.content.Intent().setClassName(context, "app.qthrone.mobile.ui.MrttDeviceActivity"))
             }
         }
         run {
             val baseTitle = getString(R.string.mobile_update_title)
             val baseDescription = if (BuildConfig.IN_APP_UPDATER) {
-                "Версия ${BuildConfig.VERSION_NAME} · проверить и установить"
+                getString(R.string.ux_version, BuildConfig.VERSION_NAME)
             } else {
                 getString(R.string.mobile_update_browser_summary)
             }
@@ -255,7 +255,7 @@ class MobileMoreFragment : ToolbarFragment() {
                 },
             )
         }
-        entry(R.drawable.ic_mobile_info, "О приложении", "Версия, лицензии и информация") {
+        entry(R.drawable.ic_mobile_info, getString(R.string.ux_about), getString(R.string.ux_about_info)) {
             host.displayFragmentWithId(R.id.nav_about)
         }
 
