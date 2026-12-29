@@ -46,11 +46,20 @@ class UpdateActivity : ThemedActivity() {
         }
     }
 
+    private val scrollDialog: Boolean
+        get() = resources.configuration.run { screenHeightDp < 480 * fontScale }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         theme.applyStyle(R.style.ThemeOverlay_SagerNet_Dialog_WrapHeight, true)
         binding = LayoutUpdateBinding.inflate(layoutInflater)
-        setContentView(binding.root)
+        // The title and actions alone can exceed the viewport at large font scales.
+        if (scrollDialog) {
+            val pad = (12 * resources.displayMetrics.density).toInt()
+            binding.root.setPadding(pad, pad, pad, 0)
+            binding.messageScroll.isNestedScrollingEnabled = false
+            setContentView(android.widget.ScrollView(this).apply { addView(binding.root) })
+        } else setContentView(binding.root)
         setFinishOnTouchOutside(false)
         if (savedInstanceState == null) {
             val state = UpdateManager.state.value
@@ -254,7 +263,7 @@ class UpdateActivity : ThemedActivity() {
         val width=(resources.displayMetrics.widthPixels*.8f - 48*resources.displayMetrics.density).toInt()
         binding.message.measure(View.MeasureSpec.makeMeasureSpec(width,View.MeasureSpec.EXACTLY), View.MeasureSpec.makeMeasureSpec(0,View.MeasureSpec.UNSPECIFIED))
         binding.messageScroll.layoutParams=binding.messageScroll.layoutParams.apply {
-            height=binding.message.measuredHeight.coerceAtMost((resources.displayMetrics.heightPixels*.45f).toInt())
+            height = if (scrollDialog) android.view.ViewGroup.LayoutParams.WRAP_CONTENT else binding.message.measuredHeight.coerceAtMost((resources.displayMetrics.heightPixels*.45f).toInt())
             (this as? android.widget.LinearLayout.LayoutParams)?.weight=0f
         }
         binding.messageScroll.visibility = if (message.isNullOrEmpty()) View.GONE else View.VISIBLE
@@ -281,6 +290,8 @@ class UpdateActivity : ThemedActivity() {
     ) {
         fun Button.bind(action: Pair<String, () -> Unit>?) {
             visibility = if (action == null) View.GONE else View.VISIBLE
+            isSingleLine = false
+            ellipsize = null
             text = action?.first
             setOnClickListener { action?.second?.invoke() }
         }

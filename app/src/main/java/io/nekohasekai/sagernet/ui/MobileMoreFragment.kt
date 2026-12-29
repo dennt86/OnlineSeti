@@ -75,6 +75,7 @@ class MobileMoreFragment : ToolbarFragment() {
             setOnClickListener { parentFragmentManager.popBackStack() }
         }, LinearLayout.LayoutParams(dp(48), dp(48)))
         header.addView(TextView(context).apply {
+            androidx.core.view.ViewCompat.setAccessibilityHeading(this, true)
             text = getString(R.string.ux_more)
             textSize = 27f
             setTextColor(MobilePalette.text)
@@ -82,18 +83,21 @@ class MobileMoreFragment : ToolbarFragment() {
             setPadding(dp(2), 0, 0, dp(3))
         })
         root.addView(header)
-        root.addView(TextView(context).apply {
+        val tools = TextView(context).apply {
             text = getString(R.string.ux_tools)
             textSize = 14f
             setTextColor(MobilePalette.muted)
             setPadding(dp(2), 0, 0, dp(17))
-        })
+        }
+        val compactHeight = resources.configuration.run { screenHeightDp < 480 * fontScale }
+        if (!compactHeight) root.addView(tools)
 
         val scroll = ScrollView(context).apply { clipToPadding = false }
         val content = LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(0, 0, 0, dp(10))
         }
+        if (compactHeight) content.addView(tools)
         // ScrollView defaults to measuring its child at wrap-content width. Keep the cards
         // stretched across the available content area on narrow phones as well.
         scroll.addView(content, FrameLayout.LayoutParams(
@@ -107,6 +111,7 @@ class MobileMoreFragment : ToolbarFragment() {
                 setPadding(dp(3), dp(8), 0, dp(9))
             }
             heading.addView(TextView(context).apply {
+                ViewCompat.setAccessibilityHeading(this, true)
                 text = title.uppercase()
                 textSize = 11f
                 letterSpacing = .1f
@@ -138,6 +143,7 @@ class MobileMoreFragment : ToolbarFragment() {
                     cornerRadius = dp(17).toFloat()
                 }
                 isClickable = true
+                androidx.core.view.ViewCompat.setScreenReaderFocusable(this, true)
                 isFocusable = true
                 setOnClickListener { callback() }
 
@@ -172,6 +178,7 @@ class MobileMoreFragment : ToolbarFragment() {
                 copy.addView(descriptionView)
                 addView(copy, LinearLayout.LayoutParams(0, -2, 1f))
                 addView(TextView(context).apply {
+                    importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
                     text = "›"
                     textSize = 23f
                     gravity = Gravity.CENTER

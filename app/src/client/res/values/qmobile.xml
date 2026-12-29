@@ -1,12 +1,12 @@
 <resources>
-    <string name="qmobile_settings_daily">Основное</string>
-    <string name="qmobile_settings_tools">Инструменты</string>
-    <string name="qmobile_settings_technical">Сетевые и системные параметры</string>
-    <string name="qmobile_advanced_settings_sum">DNS, маршруты и другие параметры для опытных пользователей</string>
-    <string name="qmobile_advanced_subscription_sum">Интервал обновления и служебные параметры</string>
-    <string name="qmobile_subscriptions_sum">Серверы будут обновляться автоматически каждый день</string>
-    <string name="qmobile_subscriptions_auto_sum">Автоматически обновлять серверы раз в день</string>
-    <string name="qmobile_subscriptions_auto_off_sum">Включите, чтобы серверы обновлялись автоматически раз в день</string>
-    <string name="qmobile_subscriptions_daily">Каждый день</string>
-    <string name="qmobile_vk_relay">VK-релей</string>
+    <string name="qmobile_settings_daily">General</string>
+    <string name="qmobile_settings_tools">Tools</string>
+    <string name="qmobile_settings_technical">Network and system settings</string>
+    <string name="qmobile_advanced_settings_sum">DNS, routing and other advanced settings</string>
+    <string name="qmobile_advanced_subscription_sum">Refresh interval and service settings</string>
+    <string name="qmobile_subscriptions_sum">Servers refresh automatically every day</string>
+    <string name="qmobile_subscriptions_auto_sum">Refresh servers daily</string>
+    <string name="qmobile_subscriptions_auto_off_sum">Turn on daily server updates</string>
+    <string name="qmobile_subscriptions_daily">Daily</string>
+    <string name="qmobile_vk_relay">VK relay</string>
 </resources>

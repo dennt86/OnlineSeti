@@ -78,7 +78,7 @@
     <string name="ux_servers">Серверы</string>
     <string name="ux_routes">Маршруты</string>
     <string name="ux_get_sub">Получить подписку в Telegram</string>
-    <string name="ux_update_offline">Нет подключения к интернету. Проверьте сеть и нажмите «Повторить».</string>
+    <string name="ux_update_offline">Нет интернета. Проверьте сеть и повторите попытку.</string>
     <string name="ux_update_dns">Не удалось найти сервер обновлений. Проверьте подключение и повторите попытку.</string>
     <string name="ux_update_timeout">Сервер обновлений не ответил вовремя. Повторите попытку позже.</string>
     <string name="ux_select">Выбрать</string>

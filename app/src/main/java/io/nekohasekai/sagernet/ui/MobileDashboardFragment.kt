@@ -87,6 +87,9 @@ class MobileDashboardFragment : ToolbarFragment() {
     private val green get() = if (MobilePalette.light) Color.rgb(21, 133, 94) else Color.rgb(85, 213, 160)
     private val lineColor get() = if (MobilePalette.light) Color.rgb(205, 216, 225) else Color.rgb(36, 71, 109)
 
+    private val stacked: Boolean
+        get() = resources.configuration.run { screenWidthDp < 320 * fontScale }
+
     override fun onCreateView(inflater: LayoutInflater, container: ViewGroup?, state: Bundle?): View {
         val context = requireContext()
         val column = LinearLayout(context).apply {
@@ -113,6 +116,7 @@ class MobileDashboardFragment : ToolbarFragment() {
         val header = LinearLayout(context).apply { gravity = Gravity.CENTER_VERTICAL }
         header.addView(ImageView(context).apply {
             setImageResource(R.drawable.ic_dashboard_shield)
+            if (resources.configuration.run { screenWidthDp < 240 * fontScale }) visibility = View.GONE
             imageTintList = android.content.res.ColorStateList.valueOf(if (MobilePalette.light) green else PowerOrbit.Mode.WDTT.color)
         }, LinearLayout.LayoutParams(dp(35),dp(35)).apply { marginEnd = dp(9) })
         header.addView(TextView(context).apply {
@@ -120,11 +124,10 @@ class MobileDashboardFragment : ToolbarFragment() {
             gravity = Gravity.CENTER_VERTICAL
             setTextColor(MobilePalette.text)
             setTypeface(typeface, Typeface.BOLD)
-            maxLines = 1
+            maxLines = 2
             textSize = 26f
-            maxWidth = dp((resources.configuration.screenWidthDp - 201).coerceAtLeast(106))
             androidx.core.widget.TextViewCompat.setAutoSizeTextTypeUniformWithConfiguration(this, 12, 26, 1, android.util.TypedValue.COMPLEX_UNIT_SP)
-        }, LinearLayout.LayoutParams(-2,dp(46)).apply { gravity = Gravity.CENTER_VERTICAL })
+        }, LinearLayout.LayoutParams(0,dp(52),1f).apply { gravity = Gravity.CENTER_VERTICAL })
         header.addView(TextView(context).apply {
             text = if (BuildConfig.BUILD_TYPE == "client") "CLIENT" else "PRO"
             textSize = 14f
@@ -133,7 +136,7 @@ class MobileDashboardFragment : ToolbarFragment() {
             setPadding(dp(6),dp(2),dp(6),dp(2))
             background = rounded(Color.rgb(0,116,205),6)
         }, LinearLayout.LayoutParams(-2,-2).apply { marginStart = dp(7) })
-        header.addView(View(context), LinearLayout.LayoutParams(0,1,1f))
+
         val gear = FrameLayout(context).apply {
             contentDescription = getString(R.string.ux_more_settings)
             setOnClickListener { (requireActivity() as MainActivity).displayFragment(MobileMoreFragment()) }
@@ -189,36 +192,42 @@ class MobileDashboardFragment : ToolbarFragment() {
         powerControl.addView(powerIcon, FrameLayout.LayoutParams(dp(76), dp(76), Gravity.CENTER))
         MobileFeedback.apply(powerControl, circle = true)
         val trafficSummary = LinearLayout(context).apply {
-            orientation = LinearLayout.HORIZONTAL
+            orientation = if (stacked) LinearLayout.VERTICAL else LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
             setPadding(dp(10), dp(7), dp(10), dp(7))
 
-            contentDescription = getString(R.string.ux_traffic)
+            // Keep the live metric labels and values available to accessibility services.
         }
         fun trafficMetric(title: String, accent: Int, assign: (TextView) -> Unit): View {
             return LinearLayout(context).apply {
-                orientation = LinearLayout.VERTICAL
+                orientation = if (stacked) LinearLayout.HORIZONTAL else LinearLayout.VERTICAL
                 gravity = Gravity.CENTER
+                ViewCompat.setScreenReaderFocusable(this, true)
                 addView(TextView(context).apply {
                     text = title; textSize = 16f; letterSpacing = .01f; gravity = Gravity.CENTER
-                    setTextColor(accent); setTypeface(typeface, Typeface.BOLD); maxLines = 1
-                })
+                    setTextColor(accent); setTypeface(typeface, Typeface.BOLD)
+                    if (stacked) gravity = Gravity.START
+                }, if (stacked) LinearLayout.LayoutParams(0, -2, 1f) else LinearLayout.LayoutParams(-2, -2))
                 TextView(context).also { value ->
                     value.textSize = 15f; value.gravity = Gravity.CENTER; value.maxLines = 1
                     value.ellipsize = android.text.TextUtils.TruncateAt.END
                     value.setTextColor(MobilePalette.text); value.setTypeface(Typeface.DEFAULT, Typeface.BOLD)
                     value.setPadding(0, dp(3), 0, 0)
                     assign(value)
-                    androidx.core.widget.TextViewCompat.setAutoSizeTextTypeUniformWithConfiguration(value, 10, 23, 1, android.util.TypedValue.COMPLEX_UNIT_SP)
-                    addView(value, LinearLayout.LayoutParams(-1, dp(32)))
+                    if (stacked) {
+                        value.gravity = Gravity.END
+                        value.maxLines = Int.MAX_VALUE
+                        value.ellipsize = null
+                    } else androidx.core.widget.TextViewCompat.setAutoSizeTextTypeUniformWithConfiguration(value, 10, 23, 1, android.util.TypedValue.COMPLEX_UNIT_SP)
+                    addView(value, if (stacked) LinearLayout.LayoutParams(0, -2, 1f) else LinearLayout.LayoutParams(-1, dp(32)))
                 }
             }
         }
         fun metric(title: String, tint: Int, assign: (TextView) -> Unit) {
             if (trafficSummary.childCount > 0) trafficSummary.addView(View(context).apply {
                 setBackgroundColor(lineColor)
-            }, LinearLayout.LayoutParams(dp(1),dp(32)))
-            trafficSummary.addView(trafficMetric(title,tint,assign),LinearLayout.LayoutParams(0,-2,1f))
+            }, if (stacked) LinearLayout.LayoutParams(-1,dp(1)).apply { setMargins(0,dp(6),0,dp(6)) } else LinearLayout.LayoutParams(dp(1),dp(32)))
+            trafficSummary.addView(trafficMetric(title,tint,assign), if (stacked) LinearLayout.LayoutParams(-1,-2) else LinearLayout.LayoutParams(0,-2,1f))
         }
         metric(getString(R.string.ux_download), if (MobilePalette.light) green else PowerOrbit.Mode.WDTT.color) { trafficText = it }
         metric(getString(R.string.ux_upload), if (MobilePalette.light) 0xff6945ab.toInt() else PowerOrbit.Mode.MRTT.color) { upload = it }
@@ -240,12 +249,12 @@ class MobileDashboardFragment : ToolbarFragment() {
         var accountCard: View? = null
         if (BuildConfig.BUILD_TYPE == "client") {
             val vkCard = LinearLayout(context).apply {
-                orientation = LinearLayout.HORIZONTAL
+                orientation = if (stacked) LinearLayout.VERTICAL else LinearLayout.HORIZONTAL
                 gravity = Gravity.CENTER_VERTICAL
                 setPadding(dp(14), dp(12), dp(14), dp(12))
                 background = roundedOutline(18)
                 isClickable = true; isFocusable = true
-                contentDescription = "Вход в VK для автоматических хешей WDTT и qWDTT"
+                ViewCompat.setScreenReaderFocusable(this, true)
                 setOnClickListener {
                     val intent = Intent(requireContext(), VkRelayActivity::class.java)
                     if (!vkAccountReadyForSettings) intent.putExtra("login", true)
@@ -255,6 +264,7 @@ class MobileDashboardFragment : ToolbarFragment() {
             }
             vkCard.addView(ImageView(context).apply {
                 avatar = this
+                if (stacked) visibility = View.GONE
                 setImageResource(R.drawable.ic_mobile_vk)
                 imageTintList = android.content.res.ColorStateList.valueOf(MobilePalette.accent(context))
                 contentDescription = null
@@ -262,16 +272,16 @@ class MobileDashboardFragment : ToolbarFragment() {
             val labels = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL }
             vkAccountTitle = TextView(context).apply {
                 text = getString(R.string.ux_vk); textSize = 14f; setTextColor(MobilePalette.text)
-                setTypeface(typeface, Typeface.BOLD); maxLines = 1
+                setTypeface(typeface, Typeface.BOLD)
             }
             labels.addView(vkAccountTitle)
             vkAccountSummary = TextView(context).apply {
                 text = getString(R.string.ux_vk_optional); textSize = 11f
-                setTextColor(MobilePalette.muted); maxLines = 2
+                setTextColor(MobilePalette.muted)
                 setPadding(0, dp(3), 0, 0)
             }
             labels.addView(vkAccountSummary)
-            vkCard.addView(labels, LinearLayout.LayoutParams(0, -2, 1f))
+            vkCard.addView(labels, if (stacked) LinearLayout.LayoutParams(-1,-2) else LinearLayout.LayoutParams(0, -2, 1f))
             vkAccountAction = TextView(context).apply {
                 text = getString(R.string.ux_vk_login); textSize = 12f; setTextColor(green)
                 setTypeface(typeface, Typeface.BOLD)
@@ -290,8 +300,12 @@ class MobileDashboardFragment : ToolbarFragment() {
                 else (requireActivity() as MainActivity).selectPrimary(R.id.nav_mobile_servers)
             }
         }
-        val connectionTop = LinearLayout(context).apply { gravity = Gravity.CENTER_VERTICAL }
+        val connectionTop = LinearLayout(context).apply {
+            orientation = if (stacked) LinearLayout.VERTICAL else LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
         networkIcon = ImageView(context).apply {
+            if (stacked) visibility = View.GONE
             background = GradientDrawable(GradientDrawable.Orientation.TL_BR,
                 intArrayOf(0xff00cfcf.toInt(),0xff007586.toInt())).apply { cornerRadius = dp(13).toFloat() }
             setPadding(dp(9),dp(9),dp(9),dp(9))
@@ -308,11 +322,11 @@ class MobileDashboardFragment : ToolbarFragment() {
         selectedServer = TextView(context).apply {
             textSize = 18f
             setTextColor(MobilePalette.muted)
-            maxLines = 1
+            maxLines = if (stacked) 3 else 1
             ellipsize = android.text.TextUtils.TruncateAt.END
         }
         labels.addView(selectedServer)
-        connectionTop.addView(labels,LinearLayout.LayoutParams(0,-2,1f))
+        connectionTop.addView(labels, if (stacked) LinearLayout.LayoutParams(-1,-2) else LinearLayout.LayoutParams(0,-2,1f))
         ping = TextView(context).apply {
             textSize = 17f
             setPadding(dp(5),0,0,0)
@@ -321,6 +335,8 @@ class MobileDashboardFragment : ToolbarFragment() {
         }
         connectionTop.addView(ping)
         connectionTop.addView(TextView(context).apply {
+            importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+            if (stacked) visibility = View.GONE
             text = "  ›"; textSize = 26f; setTextColor(MobilePalette.muted)
         })
         connection.addView(connectionTop)
@@ -337,7 +353,7 @@ class MobileDashboardFragment : ToolbarFragment() {
         connection.addView(trafficSummary)
         column.addView(connection, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(12) })
 
-        val quick = LinearLayout(context)
+        val quick = LinearLayout(context).apply { if (stacked) orientation = LinearLayout.VERTICAL }
         fun shortcut(title: String, detail: String, icon: Int, tint: Int, action: () -> Unit): TextView {
             val card = LinearLayout(context).apply {
                 gravity = Gravity.CENTER_VERTICAL
@@ -355,18 +371,22 @@ class MobileDashboardFragment : ToolbarFragment() {
                 text = title
                 setTextColor(MobilePalette.text)
                 setTypeface(typeface,Typeface.BOLD)
-                maxLines = 1
-                androidx.core.widget.TextViewCompat.setAutoSizeTextTypeUniformWithConfiguration(this, 10, 18, 1, android.util.TypedValue.COMPLEX_UNIT_SP)
-            }, LinearLayout.LayoutParams(-1,dp(24)))
+                if (stacked) textSize = 16f else {
+                    maxLines = 1
+                    androidx.core.widget.TextViewCompat.setAutoSizeTextTypeUniformWithConfiguration(this, 10, 18, 1, android.util.TypedValue.COMPLEX_UNIT_SP)
+                }
+            }, LinearLayout.LayoutParams(-1,if (stacked) -2 else dp(24)))
             val value = TextView(context).apply {
                 text = detail
                 setTextColor(MobilePalette.muted)
                 textSize = 16f
-                maxLines = 2
+                if (!stacked) maxLines = 2
             }
             texts.addView(value)
             card.addView(texts,LinearLayout.LayoutParams(0,-2,1f))
-            quick.addView(card,LinearLayout.LayoutParams(0,-1,1f).apply { if (quick.childCount > 0) marginStart = dp(10) })
+            quick.addView(card, if (stacked) LinearLayout.LayoutParams(-1,-2).apply {
+                if (quick.childCount > 0) topMargin = dp(10)
+            } else LinearLayout.LayoutParams(0,-1,1f).apply { if (quick.childCount > 0) marginStart = dp(10) })
             return value
         }
         if (BuildConfig.BUILD_TYPE == "client") {
@@ -433,23 +453,25 @@ class MobileDashboardFragment : ToolbarFragment() {
             updateEmergencyRouteButton()
         }
 
-        val compactSettings = LinearLayout(context).apply { orientation = LinearLayout.HORIZONTAL }
+        val compactSettings = LinearLayout(context).apply { if (stacked) orientation = LinearLayout.VERTICAL }
         compactSettings.addView(summaryCard(getString(R.string.ux_apps), getString(R.string.ux_setup)) {
             startActivity(Intent(requireContext(), AppManagerActivity::class.java))
         }.also {
             appRoutingCard = it
             it.background = summaryTintSurface(MobilePalette.accent(context), Color.rgb(14, 45, 79), Color.rgb(235, 246, 252))
             appRoutingValue = it.tag as? TextView
-        }, LinearLayout.LayoutParams(0, dp(78), 1f).apply { marginEnd = dp(5) })
+        }, if (stacked) LinearLayout.LayoutParams(-1,-2) else LinearLayout.LayoutParams(0, dp(78), 1f).apply { marginEnd = dp(5) })
         compactSettings.addView(summaryCard(getString(R.string.ux_services), getString(R.string.ux_setup)) {
             startActivity(Intent(requireContext(), RussianServicesActivity::class.java))
         }.also {
             it.background = summaryTintSurface(green, Color.rgb(13, 48, 47), Color.rgb(233, 248, 241))
             russianServicesValue = it.tag as? TextView
-        }, LinearLayout.LayoutParams(0, dp(78), 1f).apply { marginStart = dp(5) })
-        column.addView(compactSettings, LinearLayout.LayoutParams(-1, dp(78)).apply { topMargin = dp(10) })
+        }, if (stacked) LinearLayout.LayoutParams(-1,-2).apply { topMargin = dp(10) } else LinearLayout.LayoutParams(0, dp(78), 1f).apply { marginStart = dp(5) })
+        column.addView(compactSettings, LinearLayout.LayoutParams(-1, if (stacked) -2 else dp(78)).apply { topMargin = dp(10) })
 
         val support = LinearLayout(context).apply {
+            minimumHeight = dp(48)
+            contentDescription = getString(R.string.ux_support)
             gravity = Gravity.CENTER; background = roundedOutline(); setPadding(dp(12), dp(11), dp(12), dp(11))
             isClickable = true; isFocusable = true
             setOnClickListener { runCatching { startActivity(Intent(Intent.ACTION_VIEW, android.net.Uri.parse(OnlinesetiLinks.BOT))) } }
@@ -462,7 +484,7 @@ class MobileDashboardFragment : ToolbarFragment() {
             setTypeface(typeface, Typeface.BOLD)
         }, LinearLayout.LayoutParams(0, -2, 1f))
         support.addView(TextView(context).apply { text = "›"; textSize = 22f; setTextColor(MobilePalette.muted) })
-        column.addView(support, LinearLayout.LayoutParams(-1, dp(48)).apply { topMargin = dp(11) })
+        column.addView(support, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(11) })
         return scroll
     }
 
@@ -524,7 +546,7 @@ class MobileDashboardFragment : ToolbarFragment() {
             BaseService.State.Connected -> getString(R.string.ux_off)
             BaseService.State.Connecting -> getString(R.string.ux_connecting)
             BaseService.State.Stopping -> getString(R.string.ux_stopping)
-            else -> if (offline) getString(R.string.ux_offline_hint) else getString(R.string.ux_on)
+            else -> if (offline) getString(R.string.ux_on) + ". " + getString(R.string.ux_offline_hint) else getString(R.string.ux_on)
         }
         updateRoutingCard()
         updateSelector(lastStatus)
@@ -929,12 +951,13 @@ class MobileDashboardFragment : ToolbarFragment() {
         setPadding(dp(12), dp(9), dp(10), dp(8)); background = roundedOutline(17)
         isClickable = true; isFocusable = true; setOnClickListener { callback() }
         addView(TextView(requireContext()).apply {
-            text = title; textSize = 9f; letterSpacing = .05f; setTextColor(MobilePalette.muted)
-            setTypeface(typeface, Typeface.BOLD); maxLines = 1
+            text = title; textSize = if (stacked) 12f else 9f; letterSpacing = .05f; setTextColor(MobilePalette.muted)
+            setTypeface(typeface, Typeface.BOLD); if (!stacked) maxLines = 1
         })
         val value = TextView(requireContext()).apply {
             text = initial; textSize = 13f; setTextColor(MobilePalette.text)
-            setTypeface(typeface, Typeface.BOLD); maxLines = 1; ellipsize = android.text.TextUtils.TruncateAt.END
+            setTypeface(typeface, Typeface.BOLD)
+            if (!stacked) { maxLines = 1; ellipsize = android.text.TextUtils.TruncateAt.END }
             setPadding(0, dp(5), 0, 0)
         }
         addView(value); tag = value

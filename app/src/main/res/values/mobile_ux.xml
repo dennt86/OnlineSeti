@@ -78,7 +78,7 @@
     <string name="ux_servers">Servers</string>
     <string name="ux_routes">Routes</string>
     <string name="ux_get_sub">Get a subscription in Telegram</string>
-    <string name="ux_update_offline">No internet connection. Check your network and tap Retry.</string>
+    <string name="ux_update_offline">No internet. Check your connection and retry.</string>
     <string name="ux_update_dns">Could not resolve the update server. Check your connection and try again.</string>
     <string name="ux_update_timeout">The update server timed out. Try again later.</string>
     <string name="ux_select">Select</string>
