@@ -6,6 +6,39 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class NativeHashPolicyTest {
+    @Test fun storedLegacyWdttRetainsAccountWhileFreshImportUsesGuest() {
+        val old = app.qthrone.mobile.outbound.types.WdttPlus().apply {
+            server = "192.0.2.2"; password = "fixture"
+        }.exportToJson().also { it.remove("vk_auth_mode") }
+        val saved = app.qthrone.mobile.database.ProxyEntity.parseOutbound("wdttplus", old.toCompact()) as Qwdtt
+        assertEquals("auto_js", saved.vkAuthMode)
+        val fresh = app.qthrone.mobile.outbound.types.WdttPlus()
+        assertTrue(fresh.parseFromJson(old))
+        assertEquals("teams", fresh.vkAuthMode)
+        NativeHashPolicy.preserve(fresh, listOf(saved))
+        assertEquals("auto_js", fresh.vkAuthMode)
+    }
+
+    @Test fun wdttMatchesEndpointBeforeLabelAndRejectsAmbiguousCredentials() {
+        fun node(host: String, title: String, id: String) = app.qthrone.mobile.outbound.types.WdttPlus().apply {
+            name = title; server = host; deviceId = id; password = "fixture"
+        }
+        val other = node("192.0.2.1", "FI", "wrong").apply {
+            vkAuthMode = "auto_js"; hashes = listOf("private_slot")
+        }
+        val right = node("192.0.2.2", "Old FI", "right").apply { vkAuthMode = "anonymous" }
+        fun refresh(vararg old: Qwdtt) = node("192.0.2.2", "FI", "fresh").also {
+            NativeHashPolicy.preserve(it, old.toList())
+        }
+        assertEquals("fresh", refresh(other).deviceId)
+        assertTrue(refresh(other).hashes.isEmpty())
+        assertEquals("right", refresh(other, right).deviceId)
+        assertEquals("anonymous", refresh(other, right).vkAuthMode)
+        assertEquals("teams", refresh(right, right).vkAuthMode)
+        assertEquals("fresh", refresh(right.apply { serverPort++ }).deviceId)
+        assertEquals("right", refresh(right.apply { serverPort--; name = "FI"; password = "old" }).deviceId)
+    }
+
     @Test fun mrttNameReuseNeverTransfersAnotherEndpointsDevice() {
         fun node(host: String, title: String, id: String) = Mrtt().apply {
             server = host
@@ -30,7 +63,7 @@ class NativeHashPolicyTest {
     }
 
     @Test fun mrttLocalChoiceSurvivesOnlyOnTheSameEndpoint() {
-        fun node() = Mrtt().apply { server="192.0.2.1"; name="test"; password="new"; workers=3 }
+        fun node() = Mrtt().apply { provider="vk"; server="192.0.2.1"; name="test"; password="new"; workers=3 }
         val old=node().apply {
             password="old"; provider="teams"; useServer=false; modeChosenLocally=true
         }

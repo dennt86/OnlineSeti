@@ -11,27 +11,33 @@ object NativeHashPolicy {
     fun defaultDeviceId(hwid: String): String = java.util.UUID.nameUUIDFromBytes(
         ("qThrone-native:"+hwid).toByteArray(Charsets.UTF_8)).toString()
     fun preserve(incoming: Qwdtt, previous: List<Qwdtt>) {
+        val sameType = previous.filter { it.type == incoming.type }
+        val match = if (incoming is Mrtt || incoming.type == "wdttplus") {
+            // Labels are not unique and may be reassigned to a different endpoint.
+            val peers = sameType.filter { it.server == incoming.server && it.serverPort == incoming.serverPort }
+            val exact = peers.filter { it.password == incoming.password }
+            exact.singleOrNull() ?: exact.ifEmpty { peers }.singleOrNull {
+                incoming.name.isNotBlank() && it.name == incoming.name
+            }
+        } else {
+            val named = if (incoming.name.isNotBlank()) sameType.filter { it.name == incoming.name } else emptyList()
+            named.singleOrNull() ?: sameType.singleOrNull {
+                it.server == incoming.server && it.serverPort == incoming.serverPort && it.password == incoming.password
+            }
+        }
         if (incoming is Mrtt) {
             incoming.modeChosenLocally = false
-            val peers = previous.filterIsInstance<Mrtt>().filter {
-                it.server == incoming.server && it.serverPort == incoming.serverPort
-            }
-            val exact = peers.filter { it.password == incoming.password }
-            val candidates = exact.ifEmpty { peers }
-            val old = exact.singleOrNull() ?: candidates.singleOrNull {
-                incoming.name.isNotBlank() && it.name == incoming.name
-            } ?: return
+            val old = match as? Mrtt ?: return
+            // A reused pool address and label do not prove ownership of another access.
+            if (incoming.provider == "teams" && old.provider != "teams" && old.password != incoming.password) return
             incoming.deviceId = old.deviceId
             incoming.deviceIdProvided = true
             incoming.retainLocalMode(old)
             return
         }
-        val sameType = previous.filter { it.type == incoming.type }
-        val named = if(incoming.name.isNotBlank()) sameType.filter { it.name == incoming.name } else emptyList()
-        val matches = if(named.size == 1) named else sameType.filter {
-            it.server == incoming.server && it.serverPort == incoming.serverPort && it.password == incoming.password
-        }
-        matches.singleOrNull()?.let {
+        match?.let {
+            if (incoming.type == "wdttplus" && incoming.vkAuthMode == "teams" &&
+                CarrierPlan.requiresAutoJsToken(it) && it.password != incoming.password) return
             incoming.deviceId=it.deviceId
             if (incoming.type == "wdttplus") incoming.vkAuthMode = it.vkAuthMode
             incoming.deviceIdProvided=true

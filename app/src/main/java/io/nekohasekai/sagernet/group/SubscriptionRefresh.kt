@@ -178,12 +178,10 @@ internal object SubscriptionRefresh {
                     // The old row keeps its id, test results and traffic.
                     val incoming=newEnt.outbound
                     val previous=ProfileManager.getProfile(oldId)?.outbound
-                    if(incoming is app.qthrone.mobile.outbound.types.Mrtt) {
-                        if (previous is app.qthrone.mobile.outbound.types.Mrtt &&
-                            previous.server == incoming.server && previous.serverPort == incoming.serverPort) {
-                            incoming.deviceId = previous.deviceId
-                            incoming.retainLocalMode(previous)
-                        }
+                    // NativeHashPolicy already resolved these against all previous members.
+                    // A row id selected by reconciliation cannot disambiguate their local settings.
+                    if(incoming is app.qthrone.mobile.outbound.types.Mrtt ||
+                        incoming is app.qthrone.mobile.outbound.types.WdttPlus) {
                         SagerDatabase.proxyDao.updateOutbound(oldId,newEnt.type,newEnt.name,incoming.exportToJson().toCompact())
                     } else if(incoming is app.qthrone.mobile.outbound.types.Qwdtt && previous is app.qthrone.mobile.outbound.types.Qwdtt) {
                         incoming.deviceId=previous.deviceId

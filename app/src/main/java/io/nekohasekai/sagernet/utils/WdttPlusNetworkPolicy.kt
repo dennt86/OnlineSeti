@@ -10,9 +10,15 @@ object WdttPlusNetworkPolicy {
     class RecoveryConfirmation {
         private var lastProbe = 0L
         private var successes = 0
+        private var lastSwitch = 0L
         fun observe(probeMs: Long, okMs: Long, afterMs: Long, state: String, suspended: Boolean): Boolean {
-            if (suspended || probeMs <= afterMs || state !in setOf("ok", "degraded")) {
-                lastProbe = probeMs
+            // Never combine successes across switches or replay a pre-suspension probe.
+            if (afterMs > lastSwitch) {
+                lastSwitch = afterMs
+                successes = 0
+            }
+            if (suspended || probeMs <= lastSwitch || state !in setOf("ok", "degraded")) {
+                lastProbe = maxOf(lastProbe, probeMs)
                 successes = 0
                 return false
             }

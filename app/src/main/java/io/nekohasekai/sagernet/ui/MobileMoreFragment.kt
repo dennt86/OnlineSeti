@@ -212,6 +212,11 @@ class MobileMoreFragment : ToolbarFragment() {
         }
 
         section("ПРИЛОЖЕНИЕ")
+        if (BuildConfig.DEBUG) {
+            entry(R.drawable.ic_mobile_info, "Тестовый стенд MRTT", "Проверить ключ устройства и статус VK") {
+                startActivity(android.content.Intent().setClassName(context, "app.qthrone.mobile.ui.MrttDeviceActivity"))
+            }
+        }
         run {
             val baseTitle = getString(R.string.mobile_update_title)
             val baseDescription = if (BuildConfig.IN_APP_UPDATER) {

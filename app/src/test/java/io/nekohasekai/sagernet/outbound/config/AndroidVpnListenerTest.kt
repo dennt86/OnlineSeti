@@ -7,6 +7,25 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class AndroidVpnListenerTest {
+    @Test fun primaryWireGuardCapsTunWithoutRaisingSmallerUserMtu() {
+        fun actual(configured: Int, endpoint: Int): Int {
+            val profile = app.qthrone.mobile.outbound.types.WireGuard().apply {
+                setAddress("192.0.2.1")
+                setPort(51820)
+                mtu = endpoint
+            }
+            val result = ConfigGenerator(ProfileProvider { profile },
+                GeneratorSettings(vpnMode = true, tunMtu = configured)).build(1)
+            assertNull(result.error)
+            return JsonInput.parseObject(result.coreConfig).array("inbounds").filterIsInstance<JsonObject>()
+                .single { it.string("type") == "tun" }.int("mtu")
+        }
+        assertEquals(1420, actual(1500, 1420))
+        assertEquals(1280, actual(1500, 1280))
+        assertEquals(1320, actual(1320, 1420))
+        assertEquals(1500, actual(1500, 0))
+    }
+
     private fun build(vpn: Boolean): JsonObject {
         val profile = Socks().apply { server = "192.0.2.1"; serverPort = 1080 }
         val result = ConfigGenerator(ProfileProvider { profile }, GeneratorSettings(

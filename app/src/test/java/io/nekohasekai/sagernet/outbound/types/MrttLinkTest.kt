@@ -117,14 +117,35 @@ class MrttLinkTest {
         }
     }
 
-    @Test fun aLinkWithoutMdttRunsOnTheClientsOwnAccount() {
+    @Test fun aLinkWithoutBindingDefaultsToGuestCalls() {
         val profile = Mrtt().apply { assertTrue(parseFromLink(link("connect?v=2&host=h.example&peer=46000&password=p&sa=" + encode(jsonObjectOf("pin" to pin).toCompact())))) }
-        assertEquals("vk", profile.provider)
+        assertEquals("teams", profile.provider)
         assertFalse(profile.hasServerBinding())
+        assertTrue(profile.privateConfig(1080,1081,CarrierBridgeCredentials.fresh()).bool("teams"))
         // Older links' hashes and rooms are not MRTT 1.3's: they import without them.
         val old = Mrtt().apply { assertTrue(parseFromLink(link("connect?v=2&host=h.example&peer=1&password=p&hashes=" + "a".repeat(16)))) }
         assertTrue(old.hashes.isEmpty())
     }
+    @Test fun unboundSubscriptionDefaultsToTeamsAndPreservesExplicitVk() {
+        val uri = link("connect?v=2&host=vpn.example.org&peer=46000&password=p")
+        val incoming = ProfileImport.parse(uri).outbounds.single() as Mrtt
+        assertEquals("teams", Mrtt().provider)
+        val fresh = incoming.exportToJson().also { it.remove("provider") }
+        val fromJson = Mrtt().apply { assertTrue(parseFromJson(fresh)) }
+        assertEquals("teams", fromJson.provider)
+        val repeated = ProfileImport.parse(incoming.exportToLink()).outbounds.single() as Mrtt
+        assertEquals("teams", repeated.provider)
+        assertEquals("teams", incoming.provider)
+        assertTrue(incoming.availableForSelection())
+        val old = Mrtt().apply {
+            assertTrue(parseFromLink(uri))
+            provider="vk"; useServer=false; modeChosenLocally=true
+        }
+        NativeHashPolicy.preserve(incoming, listOf(old))
+        assertEquals("vk", incoming.provider)
+        assertEquals("vk", Mrtt().apply { assertTrue(parseFromLink(incoming.exportToLink())) }.provider)
+    }
+
     @Test fun grantIsTheServersBindingSecret() {
         val grant = Mrtt.bindingGrant("vk", "secret")
         assertTrue(grant.matches(Regex("[A-Za-z0-9_-]{43}")))

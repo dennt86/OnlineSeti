@@ -363,8 +363,10 @@ class AutoSelectorStatusActivity : ThemedActivity(), SagerConnection.Callback {
         }
         if (status.lastSwitchReason.isNotEmpty() && status.lastSwitchMs > 0) {
             val ago = AutoSelectorTexts.ago(this, status.lastSwitchMs, now)
-            parts.add(getString(R.string.autosel_footer_last_switch_reason, ago, status.lastSwitchReason))
+            parts.add(getString(R.string.autosel_footer_last_switch_reason, ago, AutoSelectorStatus.switchExplanation(status.lastSwitchReason)))
+
         }
+        status.comparisonSummary(now)?.let { parts.add(it) }
         if (status.exhaustedSinceMs > 0) parts.add(getString(R.string.autosel_footer_exhausted))
         return parts.joinToString(" ")
     }

@@ -19,7 +19,7 @@ class WdttPlus : Qwdtt() {
     var maxWorkers = 0
     /** Imported from a plain wdtt:// link: shown as WDTT and shared in the same form. */
     var legacy = false
-    init { type = "wdttplus"; serverPort = 56000; workers = 18; mode = "wg" }
+    init { type = "wdttplus"; serverPort = 56000; workers = 18; mode = "wg"; vkAuthMode = "teams" }
 
     override fun displayType() = if (legacy) "WDTT" else "WDTT Plus"
 
@@ -28,11 +28,8 @@ class WdttPlus : Qwdtt() {
         val copy = obj.copy(); copy["type"] = "qwdtt"; copy.remove("mode"); copy.remove("raw_port"); copy.remove("turn_tcp")
         val requestedWorkers = if (obj.contains("workers")) obj.int("workers") else 18
         if (!super.parseFromJson(copy)) return false
-        // WDTT Plus subscription JSON usually omits the app-specific VK auth mode.
-        // Default those imports to the account flow; explicit "anonymous" remains
-        // respected, and CarrierPlan still enforces the subscription + linked-account policy.
-        if (!obj.contains("vk_auth_mode")) vkAuthMode = "auto_js"
-        if (obj.string("vk_auth_mode") == "teams") vkAuthMode = "teams"
+        // A missing mode is a new import. Saved Auto JS and manual hash choices stay explicit.
+        if (obj.string("vk_auth_mode") in listOf("", "teams")) vkAuthMode = "teams"
         wgPort = if (obj.contains("wg_port")) obj.int("wg_port") else 56001
         localPort = if (obj.contains("local_port")) obj.int("local_port") else 9000
         maxWorkers = if (obj.contains("max_workers")) obj.int("max_workers") else 0
@@ -66,6 +63,7 @@ class WdttPlus : Qwdtt() {
         val obj = jsonObjectOf("type" to "wdttplus", "peer" to Hosts.displayAddress(host, dtls), "wg_port" to wg, "local_port" to local,
             "password" to q.valueFully("password"), "hashes" to q.valueFully("hashes"),
             "tag" to if (q.has("name")) q.valueFully("name") else (url.fragment ?: ""))
+        if (q.has("vk_auth_mode")) obj["vk_auth_mode"] = q.valueFully("vk_auth_mode")
         if (q.has("max_workers")) {
             val limit = q.valueFully("max_workers").toIntOrNull() ?: return false
             if (limit !in 9..108 || limit % 9 != 0) return false
@@ -90,6 +88,7 @@ class WdttPlus : Qwdtt() {
         url.addQueryItem("v", "1"); url.addQueryItem("host", server); url.addQueryItem("dtls", serverPort.toString())
         url.addQueryItem("wg", wgPort.toString()); url.addQueryItem("local", localPort.toString())
         url.addQueryItem("password", password); url.addQueryItem("hashes", hashes.joinToString(","))
+        if (vkAuthMode != "teams") url.addQueryItem("vk_auth_mode", vkAuthMode)
         if (name.isNotBlank()) url.addQueryItem("name", name)
         if (maxWorkers in 9..108) url.addQueryItem("max_workers", maxWorkers.toString())
         return url.build()

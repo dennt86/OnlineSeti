@@ -76,6 +76,7 @@ func (s *AutoSelector) mobileBatch(now time.Time) []string {
 
 func (s *AutoSelector) markUplinkLocked(now time.Time) {
 	s.uplinkChangedAt = now
+	s.wifiVotes = [2]wifiVote{}
 	s.mobile.reset()
 	s.mobile.checked = time.Time{}
 	clear(s.recentDialFails)
@@ -170,4 +171,84 @@ func (s *AutoSelector) compareMobileLocked(results []probeResult, now time.Time)
 		s.cellularReserve[pin] = true
 		s.pinnedTag = candidate
 	}
+}
+
+// Only distinct, recent measurements from both routes can advance a vote.
+// A watch probe of the active route alone must never count as a new pair.
+type wifiVote struct {
+	current, candidate                string
+	first, activeAt, otherAt, changed time.Time
+}
+
+func (v *wifiVote) choose(current string, pool []*rankedNode, health map[string]*memberHealth, now, uplink time.Time) string {
+	reset := func() { *v = wifiVote{changed: v.changed} }
+	if current != v.current || uplink.After(v.first) || now.Sub(v.otherAt) > 90*time.Second {
+		reset()
+	}
+	var active, best *rankedNode
+	for _, n := range pool {
+		if n.tag == current {
+			active = n
+			break
+		}
+	}
+	if active == nil || active.tier != tierHealthy || health[current] == nil || now.Sub(v.changed) < 3*time.Minute {
+		reset()
+		return ""
+	}
+	a := active.stats
+	if health[current].consecutiveProbeFailures > 0 {
+		reset()
+		return ""
+	}
+	at := health[current].lastProbe
+	if !at.After(uplink) || now.Sub(at) > 75*time.Second || a.All-a.Fail < 3 {
+		reset()
+		return ""
+	}
+	for _, n := range pool {
+		h := health[n.tag]
+		if n.tag == current || h == nil || h.consecutiveProbeFailures > 0 || n.tier != tierHealthy || !h.lastProbe.After(uplink) || now.Sub(h.lastProbe) > 75*time.Second {
+			continue
+		}
+		b := n.stats
+		if b.All-b.Fail < 3 || b.Average <= 0 || b.Fail*a.All > a.Fail*b.All || b.Deviation > a.Deviation+5*time.Millisecond {
+			continue
+		}
+		if a.Average-b.Average < 20*time.Millisecond || b.Average*5 > a.Average*4 {
+			continue
+		}
+		if best == nil || b.Average < best.stats.Average {
+			best = n
+		}
+	}
+	if best == nil {
+		reset()
+		return ""
+	}
+	bt := health[best.tag].lastProbe
+	if at.Sub(bt) > 35*time.Second || bt.Sub(at) > 35*time.Second {
+		// Invalidate an incomparable new pair. A watch-only tick between
+		// full rounds must neither advance nor erase the existing streak.
+		if at.After(v.activeAt) && bt.After(v.otherAt) {
+			reset()
+		}
+		return ""
+	}
+	if best.tag != v.candidate {
+		reset()
+		v.current = current
+		v.candidate = best.tag
+		v.first = now
+	}
+	if !at.After(v.activeAt) || !bt.After(v.otherAt) {
+		return ""
+	}
+	v.activeAt, v.otherAt = at, bt
+	if now.Sub(v.first) < time.Minute {
+		return ""
+	}
+	v.changed = now
+	reset()
+	return best.tag
 }

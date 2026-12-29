@@ -101,6 +101,17 @@ class ConfigGenerator @JvmOverloads constructor(
         buildInboundSection(state)
         buildOutboundsSection(state, chains, reads, profile, profileId, landing, front, plan)
         if (state.failed) return GeneratedConfig.failure(state.error)
+        // A primary WireGuard endpoint can carry less than the configured Android TUN.
+        // Leave auxiliary routes and user-supplied inbounds alone.
+        if (settings.vpnMode) {
+            val mtu = state.endpoints.filterIsInstance<JsonObject>()
+                .firstOrNull { it.string("tag") == Tags.PROXY && it.string("type") == "wireguard" }
+                ?.int("mtu") ?: 0
+            if (mtu in 1280 until settings.tunMtu) {
+                state.coreConfig.array("inbounds").filterIsInstance<JsonObject>()
+                    .firstOrNull { it.string("type") == "tun" }?.set("mtu", mtu)
+            }
+        }
         buildDnsSection(state, useDnsObj = true)
         buildRouteSection(state, route)
         if (state.failed) return GeneratedConfig.failure(state.error)
@@ -737,6 +748,10 @@ class ConfigGenerator @JvmOverloads constructor(
         )
         if (warm.isNotEmpty()) group["warm"] = warm
         if (pinnedTag.isNotEmpty()) group["pinned"] = pinnedTag
+        if (!tracked.wdttPlusPreferred && !selector.balance && pinnedTag.isEmpty() &&
+            selector.toleranceMs == AutoSelector.STICKY_TOLERANCE_MS &&
+            app.qthrone.mobile.group.OnlinesetiAutoSetup.isManagedSelectorName(selector.name)
+        ) group["wifi_adaptive"] = true
         if (cellularReserveTags.isNotEmpty()) group["cellular_reserve"] = cellularReserveTags
         if (selector.maxRTTms > 0) group["max_rtt"] = "${selector.maxRTTms}ms"
         // Never the latency test URL: that one is fetched through the proxy and is routinely blocked directly.
@@ -1006,7 +1021,25 @@ class ConfigGenerator @JvmOverloads constructor(
             return
         }
         val rules = JsonArray()
-        // Bridge rules come first: what Xray hands back must reach its tailing hop before any other rule sees it.
+        // Shared listeners have a separate policy. No phone-side DNS hijack, direct
+        // exemptions or default route should catch a request from these clients.
+        if (!state.forTest && settings.vpnMode && settings.lanSharingEnabled) {
+            val shared = JsonArray.of(Tags.MIXED_IN, "http-in")
+            for (rule in profileRules.filterIsInstance<JsonObject>()) {
+                if (rule.string("action") != "reject") continue
+                val matcher = rule.copy().also { it.remove("action") }
+                if (matcher.isEmpty()) {
+                    rules.add(jsonObjectOf("inbound" to shared, "action" to "reject"))
+                } else {
+                    rules.add(jsonObjectOf("type" to "logical", "mode" to "and", "action" to "reject",
+                        "rules" to JsonArray.of(jsonObjectOf("inbound" to shared), matcher)))
+                }
+            }
+            rules.add(if (route.default_outbound_id == OutboundIds.BLOCK)
+                jsonObjectOf("inbound" to shared, "action" to "reject")
+            else jsonObjectOf("inbound" to shared, "action" to "route", "outbound" to Tags.PROXY))
+        }
+        // Xray handoffs must reach their tailing hop before normal routing.
         for (i in state.xrayToSingBridges.indices) {
             rules.add(jsonObjectOf("inbound" to bridgeTagFor(state.singIngressTags[i]), "action" to "route", "outbound" to state.singIngressTags[i]))
         }

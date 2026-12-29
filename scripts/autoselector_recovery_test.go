@@ -8,6 +8,7 @@ import (
  "testing"
  "time"
  "github.com/sagernet/sing-box/adapter"
+ C "github.com/sagernet/sing-box/constant"
 )
 
 func TestLocalCloseDoesNotPenalizeOutbound(t *testing.T) {
@@ -211,4 +212,125 @@ func TestMobileAvoidsFasterButLossierReserve(t *testing.T) {
  for i:=0;i<5;i++ {a.put(rttFailed,now)}
  s.compareMobileLocked([]probeResult{{tag:"wdtt",value:rttFailed,at:now},{tag:"mrtt",value:350*time.Millisecond,at:now}},now)
  if s.pinnedTag!="mrtt" {t.Fatal("reserve blocked during confirmed outage")}
+}
+
+func TestWifiStableAdvantage(t *testing.T) {
+ for _,tc:=range []struct{ms,fail,jitter int;want bool}{{83,0,2,true},{84,0,2,true},{95,0,2,false},{83,1,2,false},{83,0,15,false}} {
+  var v wifiVote
+  now:=time.Now()
+  mk:=func(tag string,ms int)*rankedNode{return &rankedNode{tag:tag,tier:tierHealthy,stats:memberStats{All:5,Average:time.Duration(ms)*time.Millisecond,Deviation:2*time.Millisecond}}}
+  a,b:=mk("h",114),mk("v",tc.ms)
+  b.stats.Fail=tc.fail;b.stats.Deviation=time.Duration(tc.jitter)*time.Millisecond
+  h:=map[string]*memberHealth{"h":{lastProbe:now},"v":{lastProbe:now}}
+  vote:=func(sec int,uplink time.Time) string{return v.choose("h",[]*rankedNode{b,a},h,now.Add(time.Duration(sec)*time.Second),uplink)}
+  if vote(0,time.Time{})!="" || vote(60,time.Time{})!="" {t.Fatal("single pair or repeated result switched")}
+  h["h"].lastProbe=now.Add(time.Minute)
+  if vote(60,time.Time{})!="" {t.Fatal("watch-only switched")}
+  h["v"].lastProbe=now.Add(time.Minute)
+  if got:=vote(60,time.Time{}); (got=="v")!=tc.want {t.Fatalf("%v got %s",tc,got)}
+  if tc.want {
+   h["v"].consecutiveProbeFailures=1
+   var fresh wifiVote
+   fresh.choose("h",[]*rankedNode{b,a},h,now.Add(time.Minute),time.Time{})
+   if fresh.candidate!="" {t.Fatal("failed latest probe counted")}
+   h["v"].consecutiveProbeFailures=0
+   if vote(61,time.Time{})!="" || v.candidate!="" {t.Fatal("hold-down")}
+   v=wifiVote{};vote(60,time.Time{})
+   h["h"].lastProbe=now.Add(120*time.Second);h["v"].lastProbe=h["h"].lastProbe
+   if vote(120,now.Add(90*time.Second))!="" {t.Fatal("pre-handover vote reused")}
+  }
+ }
+}
+
+type wifiTestNetwork struct{ adapter.NetworkManager; kind C.InterfaceType }
+func (n wifiTestNetwork) DefaultNetworkInterface()*adapter.NetworkInterface{return &adapter.NetworkInterface{Type:n.kind}}
+
+func TestWifiSelectionEndToEnd(t *testing.T) {
+ for _,tc:=range []struct{name string;adaptive,pin,cell bool;want string}{
+  {"release",false,false,false,"h"},{"wifi",true,false,false,"v"},{"manual",true,true,false,"h"},{"lte",true,false,true,"h"},
+ } {
+  a,b:=&recoveryTestOutbound{name:"h"},&recoveryTestOutbound{name:"v"}
+  nic:=wifiTestNetwork{kind:C.InterfaceTypeWIFI}
+  if tc.cell {nic.kind=C.InterfaceTypeCellular}
+  s:=&AutoSelector{wifiAdaptive:tc.adaptive,network:nic,tolerance:10*time.Second,outbounds:map[string]adapter.Outbound{"h":a,"v":b},members:map[string]*memberHealth{"h":{},"v":{}}}
+  if tc.pin {s.pinnedTag="h"}
+  s.selectedTCP.Swap(a);s.selectedUDP.Swap(a)
+  h:=&rankedNode{tag:"h",tier:tierHealthy,stats:memberStats{All:5,Average:114*time.Millisecond}}
+  v:=&rankedNode{tag:"v",tier:tierHealthy,stats:memberStats{All:5,Average:83*time.Millisecond}}
+  byTag:=map[string]*rankedNode{"v":v,"h":h}
+  start:=time.Now()
+  for i:=0;i<2;i++ {
+   now:=start.Add(time.Duration(i)*time.Minute)
+   for _,m:=range s.members{m.lastProbe=now}
+   s.updateSelectionLocked([]*rankedNode{v,h},byTag,now)
+   for _,network:=range []string{"tcp","udp"}{
+    want:=tc.want;if i==0{want="h"}
+    if got:=s.pick(network,nil).Tag();got!=want{t.Fatalf("%s round %d %s got %s",tc.name,i,network,got)}
+   }
+  }
+  h.tier=tierDead
+  s.updateSelectionLocked([]*rankedNode{v},byTag,start.Add(61*time.Second))
+  if s.selectedTCP.Load()!=b {t.Fatal("failed current should not block fallback")}
+ }
+}
+
+func TestWifiSevenOrdinaryRoutes(t *testing.T) {
+ now:=time.Now()
+ nodes:=[]*rankedNode{}
+ health:=map[string]*memberHealth{}
+ for i,ms:=range []int{114,86,84,84,88,84,83} {
+  tag:=fmt.Sprint(i)
+  // 114 has the smallest jitter, so it remains in the qualified prefix.
+  n:=&rankedNode{tag:tag,tier:tierHealthy,stats:memberStats{All:5,Average:time.Duration(ms)*time.Millisecond,Deviation:time.Millisecond}}
+  if i==0 {n.stats.Deviation=0}
+  nodes=append(nodes,n)
+  health[tag]=&memberHealth{lastProbe:now}
+ }
+ sortNodes(nodes)
+ pool:=applyBaselines(nodes,nil,3)
+ if len(pool)!=3 || pool[0].tag!="0" {t.Fatal("unexpected baseline")}
+ var v wifiVote
+ if v.choose("0",pool,health,now,time.Time{})!="" {t.Fatal("instant switch")}
+ for _,h:=range health{h.lastProbe=now.Add(time.Minute)}
+ if got:=v.choose("0",pool,health,now.Add(time.Minute),time.Time{});got!="6" {t.Fatal("expected 83ms, got",got)}
+ nodes[0].stats.Average=45*time.Millisecond
+ for i:=2;i<=3;i++ {
+  at:=now.Add(time.Duration(i)*time.Minute)
+  for _,h:=range health{h.lastProbe=at}
+  if v.choose("6",pool,health,at,time.Time{})!="" {t.Fatal("ping-pong")}
+ }
+}
+
+func TestWifiBoundariesAndUnpairedRounds(t *testing.T) {
+ start:=time.Now()
+ for _,tc:=range []struct{name string; current,other int; gap string;want bool}{
+  {"exact",100,80,"",true},{"only-relative",60,45,"",false},{"only-absolute",200,175,"",false},
+  {"watch",114,83,"watch",true},{"bad-pair",114,83,"skew",false},{"handover",114,83,"handover",false},
+ } {
+  t.Run(tc.name,func(t *testing.T){
+   node:=func(tag string,ms int)*rankedNode{return &rankedNode{tag:tag,tier:tierHealthy,stats:memberStats{All:4,Average:time.Duration(ms)*time.Millisecond}}}
+   pool:=[]*rankedNode{node("a",tc.current),node("b",tc.other)}
+   s:=&AutoSelector{members:map[string]*memberHealth{"a":{},"b":{}}}
+   vote:=func(a,b,now int)string{
+    at:=func(n int)time.Time{return start.Add(time.Duration(n)*time.Second)}
+    s.members["a"].lastProbe=at(a);s.members["b"].lastProbe=at(b)
+    return s.wifiVotes[0].choose("a",pool,s.members,at(now),s.uplinkChangedAt)
+   }
+   if vote(0,0,0)!=""{t.Fatal("instant switch")}
+   switch tc.gap{
+   case "skew": vote(10,50,50)
+   case "watch": vote(50,0,50)
+   case "handover": s.markUplinkLocked(start.Add(10*time.Second));s.markUplinkLocked(start.Add(30*time.Second))
+   }
+   if got:=vote(60,60,60); (got=="b")!=tc.want {t.Fatalf("unexpected choice %q",got)}
+   if tc.gap=="skew" && vote(120,120,120)!="b" {t.Fatal("no recovery after fresh pairs")}
+  })
+ }
+}
+
+func TestWifiManualPinCancelsBothVotes(t *testing.T) {
+ node:=&recoveryTestOutbound{name:"manual"}
+ s:=&AutoSelector{outbounds:map[string]adapter.Outbound{"manual":node}}
+ for i:=range s.wifiVotes{s.wifiVotes[i].candidate="old"}
+ if !s.SelectOutbound("manual") || s.selectedTCP.Load()!=node || s.selectedUDP.Load()!=node || s.wifiVotes!=[2]wifiVote{} {t.Fatal("pin retained pending switch")}
 }

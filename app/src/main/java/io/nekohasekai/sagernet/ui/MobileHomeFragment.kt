@@ -160,8 +160,9 @@ class MobileHomeFragment : ToolbarFragment() {
             else -> Color.argb(45, 103, 116, 128)
         })
     }
+    private var probeEpoch = -1L
     private fun latencySnapshot() = ProfileLatency(
-        DataStore.serviceState.connected, AutoSelectorClient.status.value, TestSessionClient.state.value
+        DataStore.serviceState.connected, AutoSelectorClient.status.value, TestSessionClient.state.value, MobileProbeNetwork.sample(requireContext())
     )
     private fun profileLatency(id: Long): Int =
         latencySnapshot().forProfile(id, latencyViews[id]?.tag as? Int ?: 0)
@@ -238,8 +239,14 @@ class MobileHomeFragment : ToolbarFragment() {
         viewLifecycleOwner.lifecycleScope.launch { TestSessionClient.state.collect {
             updateLatencies()
             if(currentTestArmed && DataStore.serviceState.connected && it.testCurrent && !it.running) {
-                val ping=it.rows.values.firstOrNull { row -> row.ok && row.latency>0 }?.latency
-                currentPing=if(ping!=null && !it.cancelled) getString(R.string.qmobile_ping_success,ping) else getString(R.string.qmobile_unavailable)
+                val probe = ProbeDisplay.current(it, MobileProbeNetwork.sample(requireContext()))
+                currentPing = when {
+                    probe.ms > 0 -> getString(R.string.qmobile_ping_success, probe.ms)
+                    probe.issue == ProbeIssue.HTTP -> "Тайм-аут HTTP"
+                    probe.issue == ProbeIssue.AUTH -> "Вход отклонён"
+                    probe.issue != null -> probe.issue.badge
+                    else -> probe.detail
+                }
                 currentCheck?.text=currentPing
                 currentTestArmed=false
                 updateState()
@@ -630,7 +637,7 @@ class MobileHomeFragment : ToolbarFragment() {
                     row.addView(labels, LinearLayout.LayoutParams(0, -2, 1f))
                     val latency=FrameLayout(requireContext()).apply { tag=profile.latency }
                     latencyViews[profile.id]=latency
-                    row.addView(latency,LinearLayout.LayoutParams(dp(62),dp(32)))
+                    row.addView(latency,LinearLayout.LayoutParams(dp(84),dp(32)))
                     row.addView(ImageView(requireContext()).apply { setImageResource(R.drawable.ic_mobile_chevron); setPadding(dp(6),dp(6),dp(6),dp(6)); contentDescription=getString(R.string.qmobile_edit); setOnClickListener { startActivity(profile.profileSettingsIntent(requireContext(),group.isSubscription)) } },LinearLayout.LayoutParams(dp(32),dp(32)))
                     val swipe = MobileSwipeTile(requireContext(), row,
                         iconAction(R.drawable.ic_mobile_test,getString(R.string.qmobile_tests),Color.rgb(36,171,85)) { openSwipe?.closeActions(); testMenu(longArrayOf(profile.id),profile.displayName(),group.id) },
@@ -718,6 +725,16 @@ class MobileHomeFragment : ToolbarFragment() {
 
     fun updateState() {
         if(!isAdded || !isResumed || isHidden || power==null) return
+        val epoch = MobileProbeNetwork.sample(requireContext())
+        if (probeEpoch != epoch) {
+            if (probeEpoch >= 0 && !currentTestArmed) {
+                currentResultJob?.cancel()
+                currentPing = null
+                currentCheck?.text = getString(R.string.qmobile_check_connection)
+            }
+            probeEpoch = epoch
+            updateLatencies()
+        }
         updateAutoSelectorCard(AutoSelectorClient.status.value)
         if(renderedSelectedProxy != DataStore.selectedProxy) {
             renderedSelectedProxy=DataStore.selectedProxy
@@ -784,25 +801,37 @@ class MobileHomeFragment : ToolbarFragment() {
         latencyViews.forEach { (id, holder) ->
             val result=state.rows[id].takeUnless { state.testCurrent }
             val busy=id in TestSessionClient.queuedProfiles.value || (state.running && result != null && result.phase != app.qthrone.mobile.ui.test.RowPhase.DONE)
-            val latency = snapshot.forProfile(id, holder.tag as? Int ?: 0)
-            val unavailable = latency < 0
-            val label = if (unavailable) getString(R.string.qmobile_unavailable) else if (latency > 0) "$latency мс" else ""
-            val colorLatency=if(busy) 0 else if(unavailable) -1 else latency
-            val marker="${if(busy) "busy" else label}:$colorLatency"
-            val previous=holder.contentDescription?.toString()
+            val probe = snapshot.display(id, holder.tag as? Int ?: 0)
+            val latency = probe.ms
+            val unavailable = ProxyEntity.isUnavailable(latency)
+            val label = probe.label
+            val colorLatency = if (busy) 0 else latency
+            val issue = probe.issue.takeUnless { busy }
+            val marker="${if(busy) "busy" else label}:$colorLatency:${issue?.name.orEmpty()}"
+            val previous=holder.getTag(R.id.mobile_probe_marker)?.toString()
             if(previous==marker) return@forEach
-            holder.contentDescription=marker
+            holder.setTag(R.id.mobile_probe_marker, marker)
+            holder.contentDescription = if (busy) "Идёт проверка" else probe.detail
             profileRows[id]?.background=tile(id==DataStore.selectedProxy, colorLatency)
             holder.removeAllViews()
             if(busy) holder.addView(ProgressBar(requireContext()).apply {
                 indeterminateTintList=android.content.res.ColorStateList.valueOf(blue)
             },FrameLayout.LayoutParams(dp(20),dp(20),Gravity.CENTER))
-            else holder.addView(text(label,12f,when {
+            else holder.addView(text(issue?.let { "${it.badge} ⓘ" } ?: label,12f,when {
                 unavailable -> ProxyEntity(latency = -1).latencyColor()
-                latency > 0 -> ProxyEntity(latency = latency).latencyColor()
+                ProxyEntity.isWorking(latency) -> ProxyEntity(latency = latency).latencyColor()
                 else -> muted
             }).apply {
                 gravity=Gravity.CENTER;setPadding(0,0,0,0)
+                if (issue != null) {
+                    contentDescription = issue.explanation
+                    setOnClickListener {
+                        MaterialAlertDialogBuilder(requireContext())
+                            .setTitle("Проверка задержки")
+                            .setMessage(issue.explanation)
+                            .setPositiveButton(android.R.string.ok, null).show()
+                    }
+                }
                 if(previous=="busy") { alpha=0f;animate().alpha(1f).setDuration(180).start() }
             },FrameLayout.LayoutParams(-1,-1))
         }

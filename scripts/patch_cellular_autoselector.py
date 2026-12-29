@@ -263,6 +263,22 @@ func (s *AutoSelector) refreshActiveSetLocked() {''')
         raise ValueError("Unexpected outage checks")
     selector.write_text(outages.replace('go s.assessOutage()', 'go s.assessOutage(started)'), newline="\n")
     replace_once(selector, 's.enterSuspended(time.Now(), time.Time{})', 's.enterSuspended(time.Now(), started)')
+    # Invalidate pending comparisons on pin, unpin, suspend and handover.
+    selector.write_text(selector.read_text().replace("s.mobile.reset()", "s.mobile.reset(); s.wifiVotes = [2]wifiVote{}"), newline="\n")
+    replace_once(options, 'CellularReserve []string ', 'WifiAdaptive bool `json:"wifi_adaptive,omitempty"`\n\tCellularReserve []string ')
+    replace_once(selector, 'mobile mobileChoice\n', 'mobile mobileChoice\n\twifiAdaptive bool\n\twifiVotes [2]wifiVote\n')
+    replace_once(selector, 's.cellularReserve = make(', 's.wifiAdaptive = options.WifiAdaptive\n\ts.cellularReserve = make(')
+    replace_once(selector, '\t// Incumbent stays unless', '''	if current != nil && s.wifiAdaptive && s.pinnedTag == "" && !s.balance && s.network != nil {
+		if nic := s.network.DefaultNetworkInterface(); nic != nil && nic.Type == C.InterfaceTypeWIFI {
+			index := 0
+			if network == N.NetworkUDP { index = 1 }
+			if tag := s.wifiVotes[index].choose(current.Tag(), candidates, s.members, now, s.uplinkChangedAt); tag != "" {
+				s.setSelectedLocked(s.outbounds[tag], network, "stable Wi-Fi latency", now, false)
+				return
+			}
+		}
+	}
+	// Incumbent stays unless''')
     shutil.copyfile(Path(__file__).with_name("autoselector_mobile.go"), target / "protocol/group/onlineseti_mobile.go")
     shutil.copyfile(Path(__file__).with_name("autoselector_recovery_test.go"), target / "protocol/group/onlineseti_recovery_test.go")
     subprocess.run(["go", "mod", "edit", f"-replace={MODULE}=./.qthrone/sing-box-cellular"], cwd=core, check=True)

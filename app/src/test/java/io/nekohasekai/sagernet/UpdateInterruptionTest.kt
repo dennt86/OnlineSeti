@@ -34,6 +34,7 @@ class UpdateInterruptionTest {
         assertTrue(line.contains("ошибок подключения подряд 2"))
         assertFalse(line.contains("48"))
         assertFalse(member.copy(dialFail = 0).mobileLine("WDTT Plus").contains("подряд"))
+        assertEquals("на Wi-Fi стабильно ниже задержка", AutoSelectorStatus.switchExplanation("stable Wi-Fi latency"))
         assertEquals("резерв после ошибки подключения", AutoSelectorStatus.switchExplanation("failover succeeded"))
         assertEquals("причина не указана", AutoSelectorStatus.switchExplanation("unknown diagnostic"))
     }
@@ -64,5 +65,19 @@ class UpdateInterruptionTest {
         assertEquals("MRTT (резерв) · тайм-аут", report)
         assertEquals(report, AutoSelectorStatus.parse(AutoSelectorStatus(mobileReport = report).toJson()).mobileReport)
         assertTrue(member.copy(selected = true, state = "ok", lastError = "").mobileLine("MRTT").contains("442 мс"))
+    }
+
+    @Test fun comparisonUsesOnlyAvailableEvidence() {
+        val a = AutoSelectorStatus.Member(1, "h", state="ok", qualified=true, averageMs=114,
+            samples=5, probes=5, lastOkMs=100000, lastProbeMs=100000)
+        val b = a.copy(id=2, tag="v", averageMs=83)
+        val status = AutoSelectorStatus(selectedId=1, members=listOf(a,b))
+        fun summary(other: AutoSelectorStatus.Member) = status.copy(members=listOf(a,other)).comparisonSummary(100000)!!
+        assertEquals(true, summary(b).contains("114 мс"))
+        assertEquals(true, summary(b.copy(failures=1)).contains("доля ошибок"))
+        assertEquals(true, summary(b.copy(lastProbeMs=1000)).contains("свежих"))
+        assertEquals(true, summary(b.copy(qualified=false)).contains("отбор"))
+        assertEquals(null, status.copy(pinnedId=1).comparisonSummary(100000))
+        assertEquals(null, status.copy(suspended=true).comparisonSummary(100000))
     }
 }

@@ -262,6 +262,11 @@ data class ProxyEntity(
             val outbound = OutboundFactory.newByType(type)
             if (outbound.invalid) return outbound
             val obj = if (json.isBlank()) JsonObject() else JsonInput.parseObjectOrNull(json) ?: return InvalidOutbound(type)
+            // Before guest imports, stored WDTT Plus rows without a mode used Auto JS.
+            // Only apply that legacy default to persisted data, never to a fresh link.
+            if (outbound is app.qthrone.mobile.outbound.types.WdttPlus && obj.isNotEmpty() && !obj.contains("vk_auth_mode")) {
+                obj["vk_auth_mode"] = "auto_js"
+            }
             if (obj.isNotEmpty()) outbound.parseFromJson(obj)
             return outbound
         }

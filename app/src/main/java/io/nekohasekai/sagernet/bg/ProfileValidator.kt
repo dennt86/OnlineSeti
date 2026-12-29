@@ -88,10 +88,7 @@ object ProfileValidator {
         }
 
         if(outbound is app.qthrone.mobile.bg.carrier.NativeCarrier) {
-            return try {
-                app.qthrone.mobile.bg.carrier.CarrierPlan.qwdtt(profile.id,outbound)
-                Verdict.VALID
-            } catch(_:IllegalArgumentException) { invalid("Invalid native transport configuration") }
+            return nativeConfiguration { app.qthrone.mobile.bg.carrier.CarrierPlan.qwdtt(profile.id, outbound) }
         }
         var fullConfig = false
         var conf = jsonObjectOf()
@@ -153,6 +150,16 @@ object ProfileValidator {
             return onError(e.message.orEmpty())
         }
         return Verdict.VALID
+    }
+
+    // This verdict feeds destructive cleanup. A runtime account check can only defer validation.
+    internal fun nativeConfiguration(prepare: () -> Unit): Verdict = try {
+        prepare()
+        Verdict.VALID
+    } catch (_: app.qthrone.mobile.bg.carrier.NativeAccountRequired) {
+        Verdict.VALID
+    } catch (_: IllegalArgumentException) {
+        Verdict.invalid("Invalid native transport configuration")
     }
 
     private fun invalid(message: String): Verdict {

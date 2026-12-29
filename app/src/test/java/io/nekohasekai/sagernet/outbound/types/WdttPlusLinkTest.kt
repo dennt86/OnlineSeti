@@ -5,6 +5,39 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class WdttPlusLinkTest {
+    @Test fun guestModeNeedsNoVkAndOnlyOpensAuthenticatedLoopbackBridge() {
+        for (suffix in listOf("", "&hashes=", "&hashes=exampleHash123456789")) {
+            val node = ProfileImport.parse("wdtt://connect?v=1&host=192.0.2.1&dtls=56000&wg=56001&local=9000&password=fixture" + suffix)
+                .outbounds.single() as WdttPlus
+            val config = node.privateConfig(1080, 1081, app.qthrone.mobile.bg.carrier.CarrierBridgeCredentials("guest-user", "fixture-password"))
+            val args = config.array("args").strings()
+            assertTrue("-vk-teams=true" in args)
+            assertTrue("-socks-auth=true" in args)
+            assertEquals("127.0.0.1:1080", args[args.indexOf("-socks-listen") + 1])
+            assertEquals("127.0.0.1:1081", args[args.indexOf("-listen") + 1])
+            assertEquals("", config.obj("start").string("vk_hashes"))
+            assertFalse(args.any { "fixture-password" in it })
+        }
+    }
+
+    @Test fun freshSubscriptionUsesTeamsAndKeepsExplicitModes() {
+        val uri = "wdtt://connect?v=1&host=vpn.example.org&dtls=56000&wg=56001&local=9000&password=test"
+        assertEquals("teams", WdttPlus().vkAuthMode)
+        for (suffix in listOf("", "&hashes=exampleHash123456789")) {
+            val node = ProfileImport.parse(uri + suffix).outbounds.single() as WdttPlus
+            assertEquals("teams", node.vkAuthMode)
+            assertFalse(app.qthrone.mobile.bg.carrier.CarrierPlan.requiresAutoJsToken(node))
+        }
+        for (mode in listOf("auto_js", "anonymous")) {
+            val node = WdttPlus().apply { assertTrue(parseFromLink(uri + "&vk_auth_mode=" + mode)) }
+            assertEquals(mode, node.vkAuthMode)
+            val refresh = ProfileImport.parse(uri).outbounds.single() as WdttPlus
+            app.qthrone.mobile.bg.carrier.NativeHashPolicy.preserve(refresh, listOf(node))
+            assertEquals(mode, refresh.vkAuthMode)
+            assertEquals(mode, WdttPlus().apply { assertTrue(parseFromLink(node.exportToLink())) }.vkAuthMode)
+        }
+    }
+
     @Test fun teamsSurvivesRefreshWithoutPersonalToken() {
         val profile = WdttPlus().apply {
             server = "example.org"

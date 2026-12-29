@@ -12,8 +12,13 @@ import kotlinx.coroutines.withContext
 import kotlin.coroutines.coroutineContext
 
 internal class CarrierStartupTimeout(val kind: CarrierKind, vkCallRequestFailed: Boolean = false, reset: Boolean = false,
-                                     val repeatedVkReset: Boolean = false) :
-    IllegalStateException(if (kind == CarrierKind.MRTT && reset)
+                                     val repeatedVkReset: Boolean = false, teamsTimeout: Boolean = false,
+                                     val repeatedTeamsTimeout: Boolean = false,
+                                     val teamsStep: TeamsRequestStep? = null) :
+    IllegalStateException(if (teamsTimeout && kind in listOf(CarrierKind.MRTT, CarrierKind.WDTTPLUS))
+        (teamsStep?.let { "VK Teams не ответил при ${it.description}." } ?: "VK Teams не ответил вовремя.") +
+            " Повторите подключение или выберите другой сервер."
+    else if (kind == CarrierKind.MRTT && reset)
         "MRTT не подключился. Соединение с VK было сброшено. Попробуйте другую сеть."
     else if (kind == CarrierKind.MRTT && vkCallRequestFailed)
         "MRTT не подключился. Не удалось связаться с VK Звонками. Проверьте подключение к сети."
@@ -260,6 +265,7 @@ class CarrierProcess private constructor(private val process: Process, private v
                         val mobileCarrier = kind == CarrierKind.WDTTPLUS || kind == CarrierKind.MRTT
                         val interruptedStartup = AtomicBoolean(false)
                         val vkCallRequestFailed = AtomicBoolean(false)
+                        val teamsAttempts = TeamsStartupAttempts()
                         val vkReset = AtomicBoolean(false)
                         val vkAttempts = VkStartupAttempts()
                         fun checkStartupFailure() {
@@ -271,6 +277,7 @@ class CarrierProcess private constructor(private val process: Process, private v
                         val outputReader=Thread({ runCatching { child.inputStream.bufferedReader().use { input ->
                             input.forEachLine { line ->
                                 if (kind == CarrierKind.MRTT) vkAttempts.observe(line)
+                                teamsAttempts.observe(line)
                                 if (kind == CarrierKind.MRTT && line.contains("Calls messages.getCallToken: request failed")) {
                                     vkCallRequestFailed.set(true)
                                     vkReset.set(line.contains("request failed [reset]"))
@@ -327,7 +334,8 @@ class CarrierProcess private constructor(private val process: Process, private v
                             delay(100)
                         }
                         throw CarrierStartupTimeout(kind, vkCallRequestFailed.get(), vkReset.get() || vkAttempts.repeatedReset,
-                            vkAttempts.repeatedReset)
+                            vkAttempts.repeatedReset, teamsTimeout = teamsAttempts.timedOut,
+                            repeatedTeamsTimeout = teamsAttempts.repeatedTimeout, teamsStep = teamsAttempts.timeoutStep)
                     } catch (error: Throwable) {
                         owner?.close()
                         config.parentFile?.deleteRecursively()

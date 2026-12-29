@@ -56,7 +56,6 @@ class MobileDashboardFragment : ToolbarFragment() {
     private var network: TextView? = null
     private var ping: TextView? = null
     private var transport = ""
-    private var savedLatency = 0
     private var manualServerName = ""
     private var priorNetwork = ""
     private var networkChangeAt = 0L
@@ -261,12 +260,12 @@ class MobileDashboardFragment : ToolbarFragment() {
             }, LinearLayout.LayoutParams(dp(28), dp(28)).apply { marginEnd = dp(12) })
             val labels = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL }
             vkAccountTitle = TextView(context).apply {
-                text = "Войти в VK"; textSize = 14f; setTextColor(MobilePalette.text)
+                text = "Личный аккаунт VK"; textSize = 14f; setTextColor(MobilePalette.text)
                 setTypeface(typeface, Typeface.BOLD); maxLines = 1
             }
             labels.addView(vkAccountTitle)
             vkAccountSummary = TextView(context).apply {
-                text = "Для автоматических хешей WDTT и qWDTT"; textSize = 11f
+                text = "Для режима VK Teams вход не нужен"; textSize = 11f
                 setTextColor(MobilePalette.muted); maxLines = 2
                 setPadding(0, dp(3), 0, 0)
             }
@@ -500,6 +499,7 @@ class MobileDashboardFragment : ToolbarFragment() {
         (updateDot?.parent as? View)?.contentDescription = if (available) "Ещё · доступно обновление" else "Ещё и настройки"
         val cm = requireContext().getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
         val caps = cm.getNetworkCapabilities(cm.activeNetwork)
+        MobileProbeNetwork.sample(requireContext())
         val kind = when {
             DataStore.waitingForPhysicalNetwork || caps == null -> "Нет сети"
             caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) -> "Wi-Fi"
@@ -574,8 +574,10 @@ class MobileDashboardFragment : ToolbarFragment() {
             if (profileType.isNotBlank()) appendLine("Транспорт: $profileType")
             appendLine("Активный узел: $selected")
             appendLine(selectorInfo)
+            if (active && selector.active) selector.comparisonSummary(System.currentTimeMillis())?.let { appendLine(it) }
             if (active && !selector.suspended && selector.mobileReport.isNotBlank()) appendLine(selector.mobileReport)
             appendLine("Работает: $uptime")
+            if (receivingTraffic(active, traffic.rxRate.toLong())) appendLine("Идёт приём данных")
             appendLine("Скорость: ↑ ${formatRate(if (active) traffic.txRate else 0)}  ↓ ${formatRate(if (active) traffic.rxRate else 0)}")
             append("За сессию: ↑ ${Formatter.formatFileSize(context, if (active) traffic.txTotal else 0)}  ↓ ${Formatter.formatFileSize(context, if (active) traffic.rxTotal else 0)}")
             if (selector.switchHistory.isNotEmpty()) {
@@ -696,13 +698,11 @@ class MobileDashboardFragment : ToolbarFragment() {
         if (relayProfileId == id) return
         relayProfileId = id
         transport = ""
-        savedLatency = 0
         if (id <= 0) return
         viewLifecycleOwner.lifecycleScope.launch {
             val profile = withContext(Dispatchers.IO) { SagerDatabase.proxyDao.getById(id) }
             if (relayProfileId != id || !isAdded) return@launch
             transport = profile?.displayType().orEmpty()
-            savedLatency = profile?.latency ?: 0
             updateSelector(AutoSelectorClient.status.value)
         }
     }
@@ -728,7 +728,7 @@ class MobileDashboardFragment : ToolbarFragment() {
             vkAccountTitle?.text = when {
                 info.linked && info.autoJsTokenReady && !info.needsRelink -> "VK подключён · ${info.displayName}"
                 info.linked -> "Подтвердить вход VK"
-                else -> "Войти в VK"
+                else -> "Личный аккаунт VK"
             }
             vkAccountAction?.text = when {
                 vkAccountReadyForSettings -> "Настройки  ›"
@@ -736,9 +736,9 @@ class MobileDashboardFragment : ToolbarFragment() {
                 else -> "Войти  ›"
             }
             vkAccountSummary?.text = when {
-                info.linked && info.autoJsTokenReady && !info.needsRelink -> "Автоматические хеши WDTT и qWDTT восстановлены"
+                info.linked && info.autoJsTokenReady && !info.needsRelink -> "Аккаунт доступен для профилей с личным VK"
                 info.linked -> "Нужно подтвердить аккаунт для автоматических хешей"
-                else -> "Для автоматических хешей WDTT и qWDTT"
+                else -> "Для режима VK Teams вход не нужен"
             }
         }
     }
@@ -791,22 +791,24 @@ class MobileDashboardFragment : ToolbarFragment() {
         }
         elapsed?.setTextColor(if (MobilePalette.light || !connected) MobilePalette.muted else mode.color)
         val activeId = if (auto) value.selectedId else DataStore.selectedProxy
-        val ms = if (!connected || recovering || waiting || missing) 0 else
-            ProfileLatency(connected, value, app.qthrone.mobile.ui.test.TestSessionClient.state.value)
-                .forProfile(activeId, if (relayProfileId == activeId) savedLatency else 0)
-        ping?.text = if (ms > 0) "$ms мс" else ""
-        ping?.contentDescription = if (ms <= 0) null else if (auto) "Средний пинг $ms мс" else "Последняя проверка $ms мс"
-        if (ms > 0) ping?.setTextColor(app.qthrone.mobile.database.ProxyEntity(latency = ms).latencyColor())
+        val probe = if (!connected || recovering || activeId <= 0) ProbeDisplay(0) else
+            ProfileLatency(connected, value, app.qthrone.mobile.ui.test.TestSessionClient.state.value, MobileProbeNetwork.sample(requireContext()))
+                .display(activeId, 0)
+        val ms = probe.ms
+        ping?.text = probe.label
+        ping?.contentDescription = if (ms <= 0) probe.detail else if (auto) "Средний пинг $ms мс" else "Последняя проверка $ms мс"
+        ping?.setTextColor(if (ms == 0) MobilePalette.muted else app.qthrone.mobile.database.ProxyEntity(latency = ms).latencyColor())
         if (!connected || auto) profileRefreshKey = Long.MIN_VALUE
         ping?.apply {
-            visibility = if (ms > 0) View.VISIBLE else View.GONE
+            visibility = if (connected && !recovering) View.VISIBLE else View.GONE
             androidx.core.widget.TextViewCompat.setCompoundDrawableTintList(this, android.content.res.ColorStateList.valueOf(currentTextColor))
         }
         switchText?.visibility = if (connected && (recovering || networkChangeAt > 0 && now - networkChangeAt < 15000 ||
-            auto && value.lastSwitchMs > 0 && value.lastSwitchReason !in listOf("initial","best available",""))) View.VISIBLE else View.GONE
+            auto)) View.VISIBLE else View.GONE
         if (auto) {
             selectedServer?.text = value.selectedName.ifBlank { "Выбор сервера…" }
             val reason = when (value.lastSwitchReason.lowercase()) {
+                "stable wi-fi latency" -> "Стабильно ниже задержка на Wi-Fi"
                 "mobile latency policy" -> "Автовыбор в мобильной сети"
                 "failover succeeded" -> "Резерв после сбоя"
                 "initial" -> "Автовыбор"
@@ -816,6 +818,8 @@ class MobileDashboardFragment : ToolbarFragment() {
             }
             switchText?.text = when {
                 value.suspended -> "Ожидание сети"
+                value.pinnedId > 0 -> "Узел закреплён вручную"
+                value.balance -> "Балансировка нагрузки"
                 networkChangeAt > 0 && now - networkChangeAt < 15000 -> "Смена сети · ${network?.text}"
                 else -> "$reason · доступно ${value.membersAlive} из ${value.membersTotal}"
             }

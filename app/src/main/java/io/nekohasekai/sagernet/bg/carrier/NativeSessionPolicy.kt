@@ -16,9 +16,60 @@ internal class VkStartupAttempts {
     }
 }
 
+// Keep only known stage names. Native errors can contain private URLs or request data.
+internal enum class TeamsRequestStep(val marker: String, val description: String) {
+    GUEST("guest", "регистрации гостя"),
+    SESSION("startSession", "открытии сессии"),
+    AUTH("getAuthToken", "получении доступа к звонкам"),
+    LOGIN("anonymLogin", "входе в сервис звонков"),
+    CALL("startConversation", "создании звонка");
+
+    companion object {
+        fun fromFailure(line: String): TeamsRequestStep? {
+            val step = line.substringAfter("Не вышло: VK Teams ", "").substringBefore(':')
+            return entries.firstOrNull { it.marker == step }
+        }
+    }
+}
+
+// Count one failed guest request per native attempt, ignoring repeated diagnostic lines.
+internal class TeamsStartupAttempts {
+    @Volatile private var failures = 0
+    private var pending = false
+    @Volatile var timedOut = false
+        private set
+    @Volatile var timeoutStep: TeamsRequestStep? = null
+        private set
+    val repeatedTimeout get() = failures >= 2
+
+    fun observe(line: String) {
+        if ("[VK Teams]" !in line || "[ДИАГ]" in line) return
+        if (NativeSessionPolicy.teamsRequestTimedOut(line)) {
+            timeoutStep = TeamsRequestStep.fromFailure(line)
+            timedOut = true
+        }
+        when {
+            "Креды получены" in line -> {
+                timeoutStep = null
+                timedOut = false
+                failures = 0
+                pending = false
+            }
+            "[STREAM " in line && "Регистрирую гостя" in line -> pending = true
+            "Не вышло:" in line && pending -> {
+                pending = false
+                timedOut = NativeSessionPolicy.teamsRequestTimedOut(line)
+                if (!timedOut) timeoutStep = null
+                failures = if (timedOut) failures + 1 else 0
+            }
+        }
+    }
+}
+
 internal object NativeSessionPolicy {
     fun retryHandover(handover: Boolean, failure: Throwable): Boolean =
-        handover && failure is CarrierStartupTimeout && failure.kind == CarrierKind.MRTT && !failure.repeatedVkReset
+        handover && failure is CarrierStartupTimeout && failure.kind == CarrierKind.MRTT &&
+            !failure.repeatedVkReset && !failure.repeatedTeamsTimeout
 
     /** A broken WDTT Plus member must not prevent an auto-selector from starting its other profiles. */
     fun isOptionalAutoSelectorCarrier(autoSelector:Boolean,kind:CarrierKind):Boolean =
@@ -32,6 +83,9 @@ internal object NativeSessionPolicy {
             if(kind==CarrierKind.QWDTT && latencyProbe) it["workers"]=9
         }.toCompact()
     }
+
+    fun teamsRequestTimedOut(line: String): Boolean =
+        "[VK Teams]" in line && ("context deadline exceeded" in line || "timeout awaiting response headers" in line)
 
     fun startupTimeoutMs(kind:CarrierKind,requested:Long):Long = when(kind) {
         // qWDTT can wait for its interactive account flow. WDTT Plus Auto JS must be bounded:

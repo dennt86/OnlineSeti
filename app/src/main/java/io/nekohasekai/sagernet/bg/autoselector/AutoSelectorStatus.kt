@@ -160,6 +160,26 @@ data class AutoSelectorStatus(
     /** A selector is being measured or run. */
     val active: Boolean get() = phase != PHASE_IDLE
 
+    /** Snapshot facts only. Never infer a native timer or pin from a single UI ping. */
+    fun comparisonSummary(now: Long): String? {
+        if (suspended || balance || pinnedId > 0) return null
+        val current = member(selectedId) ?: return null
+        if (!current.qualified || !current.isUsable || current.averageMs <= 0) return null
+        val other = members.filter { it.id != selectedId && it.isUsable && it.averageMs in 1 until current.averageMs }
+            .minByOrNull { it.averageMs } ?: return null
+        val detail = when {
+            !other.qualified -> "узел пока не прошёл отбор"
+            listOf(current, other).any { it.successfulProbeSeconds == null || now - it.lastProbeMs !in 0L..75_000L } ->
+                "нет двух свежих успешных замеров"
+            kotlin.math.abs(current.lastProbeMs - other.lastProbeMs) > 35_000L -> "замеры сделаны в разное время"
+            minOf(current.samples - current.failures, other.samples - other.failures) < 3 -> "мало успешных замеров"
+            other.failures.toLong() * current.samples > current.failures.toLong() * other.samples -> "выше доля ошибок"
+            other.deviationMs > current.deviationMs + 5 -> "больше разброс задержки"
+            else -> "автовыбор учитывает устойчивость связи"
+        }
+        return "Текущий узел — ${current.averageMs} мс. Другой узел — ${other.averageMs} мс ($detail)."
+    }
+
     fun member(id: Long): Member? = members.firstOrNull { it.id == id }
 
     fun toJson(): String {
@@ -200,6 +220,7 @@ data class AutoSelectorStatus(
     companion object {
         fun switchExplanation(reason: String): String = when (reason) {
             "initial" -> "начальный выбор"
+            "stable Wi-Fi latency" -> "на Wi-Fi стабильно ниже задержка"
             "mobile latency policy" -> "автовыбор мобильного протокола"
             "pinned by user" -> "закреплённый узел"
             "failover succeeded" -> "резерв после ошибки подключения"

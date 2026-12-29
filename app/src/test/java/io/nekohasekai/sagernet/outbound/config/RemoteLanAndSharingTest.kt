@@ -11,6 +11,38 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class RemoteLanAndSharingTest {
+    @Test fun sharingNeverFallsThroughToPhoneRulesOrDns() {
+        val profile = Socks().apply { server="192.0.2.1"; serverPort=1080 }
+        val result = ConfigGenerator(ProfileProvider { profile }, GeneratorSettings(
+            vpnMode=true, lanSharingEnabled=true, bypassLan=true, ipv6Enabled=true,
+            mixedUsername="test", mixedPassword="x".repeat(32))).build(1)
+        assertNull(result.error)
+        val config = JsonInput.parseObject(result.coreConfig)
+        val rules = config.obj("route").array("rules").filterIsInstance<JsonObject>()
+        val first = rules.first { it.string("action") != "reject" }
+        assertEquals(setOf("mixed-in", "http-in"), first.array("inbound").strings().toSet())
+        // No address family, protocol, network or port limitation on the terminal rule.
+        assertEquals(setOf("inbound","action","outbound"), first.keys().toSet())
+        assertEquals("proxy", first.string("outbound"))
+        assertTrue(rules.indexOf(first) < rules.indexOfFirst { it.string("action") == "hijack-dns" })
+        fun refused() {
+            assertThrows(IllegalStateException::class.java) { VpnListenerPolicy.check(config.toCompact(), true) }
+        }
+        VpnListenerPolicy.check(config.toCompact(), true)
+        first["network"]="tcp"
+        refused()
+        first.remove("network")
+        first["outbound"]="direct"
+        refused()
+        first["outbound"]="proxy"
+        val target = config.array("outbounds").filterIsInstance<JsonObject>().single { it.string("tag")=="proxy" }
+        target["type"]="selector"
+        target["outbounds"]=app.qthrone.mobile.outbound.json.JsonArray.of("direct")
+        refused()
+        target["tag"]="gone"
+        refused()
+    }
+
     @Test fun lanControlsRemainIndependentWithServerRouteSelection() {
         for(remote in listOf(false,true)) for(bypass in listOf(false,true))
             for(sharing in listOf(false,true)) for(legacyLan in listOf(false,true)) {

@@ -6,6 +6,17 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class WdttPlusNetworkPolicyTest {
+    @Test fun switchBetweenPollsRequiresTwoNewSuccesses() {
+        val history = WdttPlusNetworkPolicy.RecoveryConfirmation()
+        assertFalse(history.observe(110, 110, 100, "ok", false))
+        assertFalse(history.observe(130, 130, 120, "ok", false))
+        assertTrue(history.observe(140, 140, 120, "ok", false))
+        assertFalse(history.observe(0, 0, 120, "ok", true))
+        assertFalse(history.observe(140, 140, 120, "ok", false))
+        assertFalse(history.observe(150, 150, 120, "ok", false))
+        assertTrue(history.observe(160, 160, 120, "ok", false))
+    }
+
 
     @Test
     fun recoveredWdttDoesNotWaitForOldFailuresToExpire() {

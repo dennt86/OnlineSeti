@@ -20,8 +20,11 @@ import javax.crypto.spec.SecretKeySpec
  */
 class Mrtt:Qwdtt() {
     override val carrierKind get() = app.qthrone.mobile.bg.carrier.CarrierKind.MRTT
-    /** vk or max: whose call gives TURN. */
-    var provider="vk"
+    // Unbound profiles use guest calls unless a service was explicitly chosen.
+    private var selectedProvider: String? = null
+    var provider: String
+        get() = selectedProvider ?: if (hasServerBinding()) "vk" else "teams"
+        set(value) { selectedProvider = value }
     var customTurnIps=""
     var diagKey=""
     internal var turnAccount:JsonObject?=null
@@ -61,13 +64,17 @@ class Mrtt:Qwdtt() {
         serverPort=if(obj.contains("server_port")) obj.int("server_port") else 46000
         password=obj.string("password")
         // Profiles of earlier versions name the provider "transport"; Jitsi is not MRTT 1.3's.
-        provider=obj.string("provider").ifEmpty { if(obj.string("transport")=="max") "max" else "vk" }
         serverAccess=obj.string("server_access")
         if(serverAccess.isNotEmpty() && jsonObject(serverAccess)==null) return false
         binding=obj.string("binding")
         val saved=jsonObject(binding)
         val access=jsonObject(serverAccess)
         if(binding.isNotEmpty() && saved==null) return false
+        provider=obj.string("provider").ifEmpty {
+            obj.string("transport").takeIf { it in listOf("vk","max","teams") }
+                ?: access?.string("prov")?.takeIf { it in listOf("vk","max") }
+                ?: if (hasServerBinding()) "vk" else "teams"
+        }
         modeChosenLocally=obj.contains("local_mode") && obj.bool("local_mode")
         useServer=when {
             obj.contains("use_server") -> obj.bool("use_server")
@@ -126,7 +133,7 @@ class Mrtt:Qwdtt() {
             saved["server_selected"]=useServer && provider!="teams"
             query+="binding="+encode(saved.toCompact())
         }
-        if(provider=="teams") query+="provider=teams"
+        if(provider=="teams" || (provider=="vk" && binding.isEmpty() && !hasServerBinding())) query+="provider=$provider"
         if(provider=="max" && binding.isEmpty() && serverAccess.isEmpty()) query+="transport=max"
         return SCHEME+encrypt("connect?"+query.joinToString("&"))
     }
@@ -136,7 +143,7 @@ class Mrtt:Qwdtt() {
         val access=jsonObject(serverAccess) ?: return false
         // An explicit server assignment must not silently request personal VK credentials
         // when an administrator omitted MDTT. serverBinding explains the missing setup.
-        return access.bool("server_selected") || access.string("dk").isNotEmpty() || access.string("dns").isNotEmpty()
+        return hasBindingFields(access)
     }
 
     /** TurnBindings.forProfile of the app: the link's binding for [wanted], else one derived from the config password. */
@@ -204,6 +211,9 @@ class Mrtt:Qwdtt() {
         /** bindingKey of the app and bindingSecret of the server: SHA-256 of the provider and the config password. */
         fun bindingGrant(provider:String,password:String):String = Base64Strict.encode(MessageDigest.getInstance("SHA-256")
             .digest(("mrtt-turn-binding\u0000$provider\u0000$password").toByteArray(Charsets.UTF_8)),urlSafe=true,padding=false)
+
+        private fun hasBindingFields(access: JsonObject): Boolean =
+            access.bool("server_selected") || access.string("dk").isNotEmpty() || access.string("dns").isNotEmpty()
 
         private fun jsonObject(text:String):JsonObject? = if(text.isEmpty() || text.length>8192) null else JsonInput.parseObjectOrNull(text)
         /** The grants of a v3 binding: {selected, bindings:[...]} or one grant. */
@@ -312,7 +322,13 @@ class Mrtt:Qwdtt() {
             } else {
                 if (accessJson?.contains("server_selected") == true) obj["use_server"] = accessJson.bool("server_selected")
                 val prov=accessJson?.string("prov").orEmpty()
-                obj["provider"]=if(prov=="vk" || prov=="max") prov else if("max" in values || value("transport")=="max") "max" else "vk"
+                obj["provider"]=when {
+                    prov=="vk" || prov=="max" -> prov
+                    "max" in values || value("transport")=="max" || value("provider")=="max" -> "max"
+                    value("provider")=="vk" || value("transport")=="vk" -> "vk"
+                    accessJson != null && hasBindingFields(accessJson) -> "vk"
+                    else -> "teams"
+                }
             }
             if(value("provider")=="teams") {
                 obj["provider"]="teams"

@@ -23,7 +23,7 @@
     </PreferenceCategory>
     <PreferenceCategory app:title="@string/cag_authentication">
         <SwitchPreference app:icon="@drawable/ic_baseline_lock_24" app:key="inbound_auth" app:summary="@string/inbound_auth_sum" app:title="@string/qmobile_socks_auth" />
-        <SwitchPreference app:key="lan_sharing_enabled" app:defaultValue="false" app:title="@string/allow_access" app:summary="@string/lan_sharing_summary" app:icon="@drawable/ic_mobile_globe" />
+        <SwitchPreference app:key="lan_sharing_enabled" app:defaultValue="false" app:title="@string/lan_sharing_enabled" app:summary="@string/lan_sharing_summary" app:icon="@drawable/ic_mobile_globe" />
         <EditTextPreference app:key="inbound_user" app:title="@string/qmobile_socks_user" app:useSimpleSummaryProvider="true" />
         <EditTextPreference app:key="inbound_pass" app:title="@string/qmobile_socks_pass" />
         <Preference app:key="qmobileResetSocks" app:title="@string/qmobile_socks_reset" />

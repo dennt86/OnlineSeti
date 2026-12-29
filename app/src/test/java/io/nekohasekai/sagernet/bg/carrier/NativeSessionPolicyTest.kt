@@ -4,6 +4,52 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class NativeSessionPolicyTest {
+    @Test fun teamsDiagnosticsOnlyExposeKnownRequestSteps() {
+        val attempts = TeamsStartupAttempts()
+        for (step in TeamsRequestStep.entries) {
+            attempts.observe("[STREAM 1] [VK Teams] Не вышло: VK Teams ${step.marker}: Post private-data: context deadline exceeded")
+            assertEquals(step, attempts.timeoutStep)
+            val failure = CarrierStartupTimeout(CarrierKind.MRTT, teamsTimeout = true, teamsStep = attempts.timeoutStep)
+            assertTrue(failure.message!!.contains(step.description))
+            assertFalse(failure.message!!.contains("private-data"))
+        }
+        attempts.observe("[STREAM 1] [VK Teams] Не вышло: VK Teams guestUnknown: context deadline exceeded")
+        assertNull(attempts.timeoutStep)
+        attempts.observe("[STREAM 1] [VK Teams] Не вышло: VK Teams guest: context deadline exceeded")
+        attempts.observe("[STREAM 1] [VK Teams] Креды получены")
+        assertNull(attempts.timeoutStep)
+    }
+
+    @Test fun teamsHandoverRetriesOnceUnlessTwoRealRequestsTimedOut() {
+        val attempts = TeamsStartupAttempts()
+        val start = "[STREAM 1] [VK Teams] Регистрирую гостя и создаю звонок"
+        val timeout = "[STREAM 1] [VK Teams] Не вышло: VK Teams guest: context deadline exceeded"
+        fun retry() = NativeSessionPolicy.retryHandover(true, CarrierStartupTimeout(
+            CarrierKind.MRTT, teamsTimeout = attempts.timedOut, repeatedTeamsTimeout = attempts.repeatedTimeout))
+        attempts.observe(start)
+        attempts.observe(timeout)
+        attempts.observe(timeout)
+        assertTrue(attempts.timedOut)
+        assertTrue(retry())
+        attempts.observe(start)
+        attempts.observe("[ДИАГ] $timeout")
+        assertTrue(retry())
+        attempts.observe(timeout)
+        assertFalse(retry())
+        attempts.observe("[STREAM 1] [VK Teams] Креды получены из кэша")
+        assertFalse(attempts.timedOut)
+        assertTrue(retry())
+    }
+
+    @Test fun teamsTimeoutIsDistinctFromAccountAndDnsFailures() {
+        assertTrue(NativeSessionPolicy.teamsRequestTimedOut("[STREAM 1] [VK Teams] Post: context deadline exceeded"))
+        assertFalse(NativeSessionPolicy.teamsRequestTimedOut("[DNS] context deadline exceeded"))
+        assertFalse(NativeSessionPolicy.teamsRequestTimedOut("[VK Teams] registering"))
+        for (kind in listOf(CarrierKind.MRTT, CarrierKind.WDTTPLUS)) {
+            assertTrue(CarrierStartupTimeout(kind, teamsTimeout = true).message!!.contains("VK Teams"))
+        }
+    }
+
     @Test fun repeatedVkNetworkResetsDoNotStartAnotherFullMinute() {
         val attempts = VkStartupAttempts()
         val reset = "Calls messages.getCallToken: request failed [reset]"

@@ -7,6 +7,9 @@ import java.net.ServerSocket
 import java.net.DatagramSocket
 import java.net.InetAddress
 
+/** A missing session or entitlement blocks startup but does not corrupt a saved profile. */
+internal class NativeAccountRequired(message: String) : IllegalArgumentException(message)
+
 /** One generation owns its bridge; no runtime secret is written back to a stored profile. */
 class CarrierPlan private constructor(
     val profileId:Long, val kind:CarrierKind, val port:Int, val key:String,
@@ -34,13 +37,13 @@ class CarrierPlan private constructor(
                 val entity=app.qthrone.mobile.database.ProfileManager.getProfile(profileId)
                 val group=entity?.let { app.qthrone.mobile.database.GroupRepo.get(it.groupId) }
                 val account=VkRelayAccount.uiInfo()
-                require(autoJs && VkAutoJsPolicy.available(group,account.linked,account.needsRelink)) {
-                    "WDTT Plus Auto JS требует профиль из действующей подписки и привязанный VK-аккаунт"
+                if (!VkAutoJsPolicy.available(group,account.linked,account.needsRelink)) {
+                    throw NativeAccountRequired("WDTT Plus Auto JS требует профиль из действующей подписки и привязанный VK-аккаунт")
                 }
             }
             val runtimeProfile = if(profile is app.qthrone.mobile.outbound.types.Mrtt &&
                 profile.provider=="vk" && !(profile.useServer && profile.hasServerBinding())) {
-                val token=VkRelayAccount.cachedAccessTokenForAutoJs() ?: throw IllegalArgumentException("MRTT: войдите в VK в настройках")
+                val token=VkRelayAccount.cachedAccessTokenForAutoJs() ?: throw NativeAccountRequired("MRTT: войдите в VK в настройках")
                 app.qthrone.mobile.outbound.types.Mrtt().also {
                     check(it.parseFromJson(profile.exportToJson()))
                     it.turnAccount=app.qthrone.mobile.outbound.json.jsonObjectOf("provider" to "vk","token" to token,"device_id" to it.deviceId)
@@ -74,7 +77,7 @@ class CarrierPlan private constructor(
                             it.obj("start")["vk_hashes"]=accountHashes.joinToString(",")
                             val start=it.obj("start")
                             val accountToken=VkRelayAccount.cachedAccessTokenForAutoJs()
-                                ?: error("Нет актуального токена VK Auto JS; обновите вход в Настройки → VK-релей")
+                                ?: throw NativeAccountRequired("Нет актуального токена VK Auto JS; обновите вход в Настройки → VK-релей")
                             // Keep the account token in the per-run private config only. The
                             // native client starts a VK Calls owner session and gets TURN data
                             // directly, without stalling on a foreground WebView confirmation.
