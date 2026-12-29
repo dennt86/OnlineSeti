@@ -2,6 +2,10 @@ package app.qthrone.mobile.ui
 
 import android.os.Bundle
 import android.view.View
+import android.view.ViewGroup
+import android.widget.TextView
+import androidx.core.view.ViewCompat
+import androidx.core.view.children
 import androidx.activity.OnBackPressedCallback
 import androidx.core.content.ContextCompat
 import androidx.core.view.GravityCompat
@@ -138,6 +142,15 @@ class SettingsFragment : ToolbarFragment(R.layout.layout_config_settings),
         val rootScreen = arguments?.getBoolean(ARG_SCREEN_ROOT) == true
         toolbar.title = current?.arguments?.getCharSequence(SettingsScreenFragment.ARG_TITLE)
             ?.takeIf { nested || rootScreen } ?: getString(R.string.settings)
+        // Only this settings host needs a wrapping title on narrow windows.
+        toolbar.children.filterIsInstance<TextView>().firstOrNull { it.text == toolbar.title }?.let {
+            ViewCompat.setAccessibilityHeading(it, true)
+            if (resources.configuration.run { screenWidthDp < 360 * fontScale }) {
+                it.setSingleLine(false)
+                it.maxLines = 2
+                toolbar.layoutParams = toolbar.layoutParams.apply { height = ViewGroup.LayoutParams.WRAP_CONTENT }
+            }
+        }
         if (nested) {
             toolbar.setNavigationIcon(R.drawable.baseline_arrow_back_24)
             toolbar.setNavigationContentDescription(R.string.navigation_back)

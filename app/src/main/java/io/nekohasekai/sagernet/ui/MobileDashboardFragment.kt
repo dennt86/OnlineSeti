@@ -189,7 +189,9 @@ class MobileDashboardFragment : ToolbarFragment() {
             imageTintList = android.content.res.ColorStateList.valueOf(MobilePalette.accent(context))
             importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
         }
-        powerControl.addView(powerIcon, FrameLayout.LayoutParams(dp(76), dp(76), Gravity.CENTER))
+        val shortWindow = resources.configuration.screenHeightDp < 360
+        val iconSize = dp(if (shortWindow) 48 else 76)
+        powerControl.addView(powerIcon, FrameLayout.LayoutParams(iconSize, iconSize, Gravity.CENTER))
         MobileFeedback.apply(powerControl, circle = true)
         val trafficSummary = LinearLayout(context).apply {
             orientation = if (stacked) LinearLayout.VERTICAL else LinearLayout.HORIZONTAL
@@ -232,7 +234,8 @@ class MobileDashboardFragment : ToolbarFragment() {
         metric(getString(R.string.ux_download), if (MobilePalette.light) green else PowerOrbit.Mode.WDTT.color) { trafficText = it }
         metric(getString(R.string.ux_upload), if (MobilePalette.light) 0xff6945ab.toInt() else PowerOrbit.Mode.MRTT.color) { upload = it }
         metric(getString(R.string.ux_session), MobilePalette.muted) { sessionTrafficText = it }
-        val size = dp((resources.configuration.screenHeightDp * .333f).toInt().coerceIn(164, minOf(310, resources.configuration.screenWidthDp.coerceAtLeast(192) - 28)))
+        val size = if (shortWindow) dp((resources.configuration.screenHeightDp - 172).coerceIn(88, 136))
+            else dp((resources.configuration.screenHeightDp * .333f).toInt().coerceIn(164, minOf(310, resources.configuration.screenWidthDp.coerceAtLeast(192) - 28)))
         connectCard.addView(powerControl,LinearLayout.LayoutParams(size,size))
         powerCaption = TextView(context).apply {
             setPadding(0,dp(3),0,0)

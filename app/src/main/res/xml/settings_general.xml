@@ -7,6 +7,7 @@
             app:entryValues="@array/service_mode_values"
             app:icon="@drawable/ic_device_developer_mode"
             app:key="serviceMode"
+            app:singleLineTitle="false"
             app:title="@string/service_mode"
             app:useSimpleSummaryProvider="true" />
         <SwitchPreference
