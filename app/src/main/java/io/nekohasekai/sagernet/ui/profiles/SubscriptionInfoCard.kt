@@ -61,7 +61,7 @@ internal class SubscriptionInfoCard(val view: View) {
             if (expire <= 0) return ""
             val left = expire - now
             return when {
-                left < 0 -> context.getString(R.string.subinfo_expired)
+                left <= 0 -> context.getString(R.string.subinfo_expired)
                 left < 3600 -> context.getString(R.string.subinfo_minutes_left, maxOf(1L, left / 60))
                 left < 86400 -> context.getString(R.string.subinfo_hours_left, left / 3600)
                 else -> context.getString(R.string.subinfo_days_left, left / 86400)

@@ -4,6 +4,7 @@ import android.os.Parcelable
 import androidx.room.TypeConverter
 import app.qthrone.mobile.outbound.json.JsonInput
 import app.qthrone.mobile.outbound.json.JsonObject
+import kotlinx.parcelize.IgnoredOnParcel
 import kotlinx.parcelize.Parcelize
 
 /**
@@ -36,7 +37,17 @@ data class SubUserInfo(
     val percentUsed: Double
         get() = if (total <= 0) 0.0 else (used.toDouble() / total.toDouble() * 100.0).coerceIn(0.0, 100.0)
 
-    fun isExpired(nowSeconds: Long = System.currentTimeMillis() / 1000): Boolean = expire in 1 until nowSeconds
+    fun isExpired(nowSeconds: Long = System.currentTimeMillis() / 1000): Boolean =
+        expire > 0 && nowSeconds >= expire
+
+    // Only needed while merging a partial fetch. Missing expiry differs from explicit expire=0.
+    @IgnoredOnParcel
+    internal var clearsExpiry = false
+
+    internal fun onAbortedRefresh(previous: SubUserInfo): SubUserInfo {
+        if (!valid || !previous.valid || previous.expire <= 0 || expire > 0 || clearsExpiry) return this
+        return copy(expire = previous.expire)
+    }
 
     fun toJson(): JsonObject {
         val json = JsonObject()
@@ -95,7 +106,7 @@ data class SubUserInfo(
         fun parseHeader(info: String): SubUserInfo {
             val result = SubUserInfo()
             for (match in USER_INFO.findAll(info)) {
-                val value = match.groupValues[2].toLongOrNull() ?: 0L
+                val value = match.groupValues[2].toLongOrNull() ?: continue
                 when (match.groupValues[1].lowercase()) {
                     "upload" -> result.upload = value
                     "download" -> result.download = value
@@ -104,7 +115,10 @@ data class SubUserInfo(
                         result.hasQuota = true
                     }
 
-                    else -> result.expire = if (value > 1_000_000_000_000L) value / 1000 else value
+                    else -> {
+                        result.clearsExpiry = value == 0L
+                        result.expire = if (value > 1_000_000_000_000L) value / 1000 else value
+                    }
                 }
                 result.valid = true
             }

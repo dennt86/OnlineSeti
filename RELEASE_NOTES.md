@@ -6,6 +6,7 @@ OnlineSeti VPN 0.3.6
 - При смене сети старый пинг скрывается до нового замера. Теперь можно отличить отмену проверки, тайм-аут и отказ авторизации.
 - Для новых профилей WDTT Plus и MRTT без серверной привязки по умолчанию выбран VK Teams. В существующих профилях сохраняется ваш выбор.
 - В разделе «О приложении» стало проще нажать на строку лицензии. Для экранного диктора добавлено состояние «Свёрнута» или «Развёрнута».
+- Срок подписки истекает точно в указанное время. Если при обновлении пришло только объявление без даты, прежняя дата окончания сохраняется.
 - Длинные описания обновлений теперь заканчиваются многоточием. При сокращении сохраняются составные эмодзи и буквы с ударением.
 
 - Если VPN выключен и сети нет, кнопка подключения отключается. На главной появляется подсказка, как вернуть связь.
@@ -20,6 +21,7 @@ OnlineSeti VPN 0.3.6
 - After a network change, the old latency stays hidden until a fresh measurement is available. Cancelled checks, timeouts and authentication failures have distinct messages.
 - New WDTT Plus and MRTT profiles without server binding default to VK Teams. Existing profiles keep your selection.
 - The license row in About has a larger tap target. Screen readers can now announce whether the license is expanded or collapsed.
+- The subscription card shows expiry at the correct time. If a refresh returns only an announcement without an expiry date, the previous date stays visible.
 - Long update notes now end with an ellipsis and keep combined emoji and accented letters together.
 
 - When the VPN is off and no network is available, the connect button is disabled and the home screen explains how to get back online.

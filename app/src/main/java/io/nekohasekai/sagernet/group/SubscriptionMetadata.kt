@@ -121,6 +121,7 @@ internal object SubscriptionMetadata {
         target.download = download
         target.total = total
         target.expire = expire
+        target.clearsExpiry = clearsExpiry
         target.hasQuota = hasQuota
         target.valid = true
     }

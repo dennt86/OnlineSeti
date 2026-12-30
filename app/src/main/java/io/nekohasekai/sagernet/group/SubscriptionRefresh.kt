@@ -68,7 +68,7 @@ internal object SubscriptionRefresh {
             Logs.w("${group.name}: subscription import produced 0 profiles; ${emptyImportDiagnostic(payload.body)}")
             // GroupUpdater.cpp:746-752: panels answer a device or quota limit with an empty list and an announcement
             // saying why.
-            val info = fetched.subInfo
+            val info = fetched.subInfo.onAbortedRefresh(group.subInfo)
             if (info.valid) {
                 if (info.announce.isNotEmpty()) Logs.w(str(R.string.subs_announcement_from, group.name, info.announce))
                 SagerDatabase.groupDao.setSubscriptionMetadata(gid, info.toJsonString())
@@ -83,7 +83,8 @@ internal object SubscriptionRefresh {
         val servers = SubscriptionNameFilter.apply(parsed, options, group.name)
         if (servers.isEmpty()) {
             if (fetched.subInfo.valid) {
-                SagerDatabase.groupDao.setSubscriptionMetadata(gid, fetched.subInfo.toJsonString())
+                val info = fetched.subInfo.onAbortedRefresh(group.subInfo)
+                SagerDatabase.groupDao.setSubscriptionMetadata(gid, info.toJsonString())
                 GroupRepo.postUpdate(gid)
             }
             val message = str(R.string.subs_filtered_all_aborted, parsed.size)

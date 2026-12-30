@@ -35,6 +35,8 @@ internal fun releaseNotesPreview(notes: String, clusterPattern: Pattern? = graph
 
 private fun String.insideEmoji(cut: Int): Boolean {
     val next = codePointAt(cut)
+    // Keep subdivision flag tags, including CANCEL TAG, with their base emoji.
+    if (next in 0xE0020..0xE007F) return true
     if (next == 0x200D || codePointBefore(cut) == 0x200D || next in 0x1F3FB..0x1F3FF) return true
 
     // Regional indicators pair from the start of the run, even for adjacent flags.

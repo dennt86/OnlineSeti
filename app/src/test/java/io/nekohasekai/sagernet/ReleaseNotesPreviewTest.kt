@@ -23,6 +23,17 @@ class ReleaseNotesPreviewTest(private val fallback: Boolean) {
 
     @Test fun combining() = split("е\u0301", 1)
     @Test fun flag() = split("🇷🇺", 2)
+    @Test fun subdivisionFlag() {
+        // England: black flag, tag letters "gbeng", cancel tag.
+        val flag = buildString {
+            appendCodePoint(0x1F3F4)
+            for (letter in "gbeng") appendCodePoint(0xE0000 + letter.code)
+            appendCodePoint(0xE007F)
+        }
+        for (cut in 1 until flag.length) split(flag, cut)
+        val prefix = "a".repeat(3999 - flag.length) + flag
+        assertEquals(prefix + "…", preview(prefix + "tail"))
+    }
     @Test fun adjacentFlags() {
         val prefix = "a".repeat(3995) + "🇷🇺"
         assertEquals(prefix + "…", preview(prefix + "🇰🇿"))
