@@ -184,7 +184,7 @@ class UpdateActivity : ThemedActivity() {
             val notes = offer.release.body.trim()
             if (notes.isNotEmpty()) {
                 appendLine()
-                appendLine(notes.take(4000))
+                appendLine(releaseNotesPreview(notes))
             }
             if (offer.installable) {
                 appendLine()

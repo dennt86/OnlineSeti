@@ -104,6 +104,8 @@
 <string name="invalid_server">Неверное имя сервера</string>
 <string name="invert_selections">Инвертировать выбранное</string>
 <string name="license">Лицензия</string>
+    <string name="license_expanded">Развёрнута</string>
+    <string name="license_collapsed">Свёрнута</string>
 <string name="lines">%d строк</string>
 <string name="log_level">Тип журнала</string>
 <string name="log_level_help">Удерживайте для настройки размера буфера.</string>

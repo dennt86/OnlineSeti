@@ -7,6 +7,7 @@ import android.text.util.Linkify
 import android.view.View
 import android.view.ViewGroup
 import androidx.core.content.ContextCompat
+import androidx.core.view.ViewCompat
 import androidx.core.view.doOnPreDraw
 import androidx.recyclerview.widget.RecyclerView
 import com.danielstone.materialaboutlibrary.MaterialAboutFragment
@@ -34,17 +35,24 @@ class AboutFragment : ToolbarFragment(R.layout.layout_about) {
         binding.aboutScroll.applyListInsets()
         toolbar?.setTitle(R.string.menu_about)
 
-        binding.license.maxLines = LICENSE_COLLAPSED_MAX_LINES
         var isLicenseExpanded = false
-        binding.licenseToggle.setOnClickListener {
-            val scrollY = binding.aboutScroll.scrollY
-            isLicenseExpanded = !isLicenseExpanded
+        fun renderLicense() {
             binding.license.maxLines = if (isLicenseExpanded) {
                 Int.MAX_VALUE
             } else {
                 LICENSE_COLLAPSED_MAX_LINES
             }
             binding.licenseIndicator.text = if (isLicenseExpanded) "▲" else "▼"
+            ViewCompat.setStateDescription(
+                binding.licenseToggle,
+                getString(if (isLicenseExpanded) R.string.license_expanded else R.string.license_collapsed)
+            )
+        }
+        renderLicense()
+        binding.licenseToggle.setOnClickListener {
+            val scrollY = binding.aboutScroll.scrollY
+            isLicenseExpanded = !isLicenseExpanded
+            renderLicense()
             binding.aboutScroll.doOnPreDraw {
                 binding.aboutScroll.scrollTo(0, scrollY)
             }
