@@ -110,15 +110,8 @@ object UpdateChecker {
         val manifestAsset = newestRelease.assets.firstOrNull { it.name == manifestName }
         if (manifestAsset != null) {
             val manifest = fetchManifest(client, manifestAsset)
-            if (manifest.optString("packageName") != context.packageName) {
-                throw IOException("Update manifest of ${newestRelease.tag} has an unexpected package name")
-            }
-            val code = manifest.optLong("versionCode")
-            if (code <= 0 || manifest.optInt("schema") != 1) {
-                throw IOException("Update manifest of ${newestRelease.tag} is invalid")
-            }
-            if (code <= BuildConfig.VERSION_CODE) return Result.UpToDate
-            if (manifest.optInt("minSdk", 1) > Build.VERSION.SDK_INT) return Result.UpToDate
+            if (!isNewerCompatibleManifest(manifest, newestRelease.tag, context.packageName,
+                    BuildConfig.VERSION_CODE.toLong(), Build.VERSION.SDK_INT)) return Result.UpToDate
             return Result.Available(offerOf(context, newestRelease, manifest))
         }
 
@@ -131,6 +124,22 @@ object UpdateChecker {
         )
     }
 
+    internal fun isNewerCompatibleManifest(
+        manifest: JSONObject, tag: String, packageName: String, installedCode: Long, sdk: Int,
+    ): Boolean {
+        if (manifest.optString("packageName") != packageName) {
+            throw IOException("Update manifest of $tag has an unexpected package name")
+        }
+        val code = manifest.optLong("versionCode")
+        if (code <= 0 || manifest.optInt("schema") != 1) {
+            throw IOException("Update manifest of $tag is invalid")
+        }
+        return code > installedCode && manifest.optInt("minSdk", 1) <= sdk
+    }
+
+    internal fun selectAbi(assets: JSONObject, installed: String?, supported: Array<String>): String? =
+        if (installed != null) installed.takeIf { assets.has(it) } else supported.firstOrNull { assets.has(it) }
+
     private fun offerOf(context: Context, release: Release, manifest: JSONObject): Offer {
         val versionName = manifest.optString("versionName").ifEmpty { release.tag.removePrefix("v") }
         val versionCode = manifest.getLong("versionCode")
@@ -141,8 +150,7 @@ object UpdateChecker {
         }
         // Never switch ABI silently: the installed split decides, the device list is only a fallback.
         val installedAbi = installedAbi(context)
-        val abi = if (installedAbi != null) installedAbi.takeIf { assets.has(it) }
-        else Build.SUPPORTED_ABIS.firstOrNull { assets.has(it) }
+        val abi = selectAbi(assets, installedAbi, Build.SUPPORTED_ABIS)
         if (abi == null) {
             val wanted = installedAbi ?: Build.SUPPORTED_ABIS.joinToString()
             return browserOnly(installedAbi, context.getString(R.string.update_reason_no_abi, wanted))

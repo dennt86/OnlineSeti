@@ -1,4 +1,4 @@
-OnlineSeti VPN 0.3.6
+OnlineSeti VPN 0.3.7
 
 ## Русский
 
