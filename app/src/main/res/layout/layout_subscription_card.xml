@@ -34,54 +34,20 @@
                 android:layout_width="0dp"
                 android:layout_height="wrap_content"
                 android:layout_weight="1"
-                android:ellipsize="end"
-                android:singleLine="true"
                 android:textAppearance="?android:attr/textAppearanceSmall"
                 android:textColor="?android:attr/textColorPrimary"
                 android:textStyle="bold"
                 tools:text="My subscription · Provider" />
 
-            <LinearLayout
-                android:id="@+id/sub_card_expiry"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:layout_marginStart="8dp"
-                android:gravity="center_vertical"
-                android:orientation="horizontal"
-                android:paddingEnd="4dp"
-                android:visibility="gone"
-                tools:visibility="visible">
-
-                <androidx.appcompat.widget.AppCompatImageView
-                    android:id="@+id/sub_card_expiry_icon"
-                    android:layout_width="16dp"
-                    android:layout_height="16dp"
-                    android:importantForAccessibility="no"
-                    app:srcCompat="@drawable/ic_baseline_hourglass_empty_24"
-                    app:tint="?android:attr/textColorSecondary" />
-
-                <TextView
-                    android:id="@+id/sub_card_expiry_text"
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:layout_marginStart="4dp"
-                    android:singleLine="true"
-                    android:textAppearance="?android:attr/textAppearanceSmall"
-                    android:textColor="?android:attr/textColorSecondary"
-                    android:textStyle="bold"
-                    tools:text="12d left" />
-
-            </LinearLayout>
-
             <androidx.appcompat.widget.AppCompatImageView
                 android:id="@+id/sub_card_portal"
-                android:layout_width="40dp"
-                android:layout_height="40dp"
+                android:layout_width="48dp"
+                android:layout_height="48dp"
                 android:background="?attr/selectableItemBackgroundBorderless"
                 android:clickable="true"
                 android:contentDescription="@string/subinfo_portal"
                 android:focusable="true"
-                android:padding="10dp"
+                android:padding="12dp"
                 android:visibility="gone"
                 app:srcCompat="@drawable/baseline_public_24"
                 app:tint="?android:attr/textColorSecondary"
@@ -89,17 +55,48 @@
 
             <androidx.appcompat.widget.AppCompatImageView
                 android:id="@+id/sub_card_support"
-                android:layout_width="40dp"
-                android:layout_height="40dp"
+                android:layout_width="48dp"
+                android:layout_height="48dp"
                 android:background="?attr/selectableItemBackgroundBorderless"
                 android:clickable="true"
                 android:contentDescription="@string/subinfo_support"
                 android:focusable="true"
-                android:padding="10dp"
+                android:padding="12dp"
                 android:visibility="gone"
                 app:srcCompat="@drawable/ic_baseline_chat_bubble_outline_24"
                 app:tint="?android:attr/textColorSecondary"
                 tools:visibility="visible" />
+
+        </LinearLayout>
+
+        <LinearLayout
+            android:id="@+id/sub_card_expiry"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:gravity="center_vertical"
+            android:orientation="horizontal"
+            android:paddingEnd="4dp"
+            android:visibility="gone"
+            tools:visibility="visible">
+
+            <androidx.appcompat.widget.AppCompatImageView
+                android:id="@+id/sub_card_expiry_icon"
+                android:layout_width="16dp"
+                android:layout_height="16dp"
+                android:importantForAccessibility="no"
+                app:srcCompat="@drawable/ic_baseline_hourglass_empty_24"
+                app:tint="?android:attr/textColorSecondary" />
+
+            <TextView
+                android:id="@+id/sub_card_expiry_text"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_marginStart="4dp"
+                android:layout_weight="1"
+                android:textAppearance="?android:attr/textAppearanceSmall"
+                android:textColor="?android:attr/textColorSecondary"
+                android:textStyle="bold"
+                tools:text="12d left" />
 
         </LinearLayout>
 

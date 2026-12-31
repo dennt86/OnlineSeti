@@ -198,12 +198,15 @@ class ProfileListFragment : Fragment(R.layout.layout_profile_list) {
         val subscription = adapter.group?.isSubscription == true
         emptyHint.findViewById<TextView>(R.id.profiles_empty_title)
             .setText(if (subscription) R.string.profiles_empty_subscription else R.string.profiles_empty)
-        emptyHint.findViewById<TextView>(R.id.profiles_empty_hint)
-            .setText(if (subscription) R.string.profiles_empty_subscription_hint else R.string.profiles_empty_hint)
+        val canUpdate = subscription && host?.select != true
+        emptyHint.findViewById<TextView>(R.id.profiles_empty_hint).apply {
+            isVisible = !subscription || canUpdate
+            setText(if (subscription) R.string.profiles_empty_subscription_hint else R.string.profiles_empty_hint)
+        }
         emptyHint.findViewById<ImageView>(R.id.profiles_empty_icon)
             .setImageResource(if (subscription) R.drawable.ic_baseline_update_24 else R.drawable.ic_action_note_add)
         emptyHint.findViewById<View>(R.id.profiles_empty_update).apply {
-            isVisible = subscription && host?.select != true
+            isVisible = canUpdate
             setOnClickListener { adapter.group?.let(GroupActions::updateSubscription) }
         }
     }

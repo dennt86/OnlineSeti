@@ -27,6 +27,14 @@ import java.text.DateFormat
 import java.util.Date
 import java.util.Locale
 
+internal fun SubUserInfo.expiryDescription(
+    now: Long, status: String, date: String, futureDate: (String) -> String,
+): String = when {
+    expire <= 0 -> ""
+    isExpired(now) -> "$status, $date"
+    else -> "$status. " + futureDate(date)
+}
+
 /**
  * SubscriptionInfoCard (SubscriptionInfoCard.cpp) for the current group: its name and the provider's title, the quota
  * bar, the time left, the portal and support links and the announcement (two lines, the whole text in a dialog). It is
@@ -171,10 +179,13 @@ internal class SubscriptionInfoCard(val view: View) {
             expiryIcon.setImageResource(if (urgent) R.drawable.ic_baseline_warning_24 else R.drawable.ic_baseline_hourglass_empty_24)
             ImageViewCompat.setImageTintList(expiryIcon, ColorStateList.valueOf(color))
             expiryLabel.setTextColor(color)
-            expiryLabel.text = expiryText(context, info.expire, now)
-            val expires = context.getString(R.string.subinfo_expires, displayTime(info.expire))
-            expiry.contentDescription = expires
-            TooltipCompat.setTooltipText(expiry, expires)
+            val status = expiryText(context, info.expire, now)
+            expiryLabel.text = status
+            val description = info.expiryDescription(now, status, displayTime(info.expire)) { date ->
+                context.getString(R.string.subinfo_expires, date)
+            }
+            expiry.contentDescription = description
+            TooltipCompat.setTooltipText(expiry, description)
         }
 
         portalUri = linkUri(info.webUrl, allowTg = false)

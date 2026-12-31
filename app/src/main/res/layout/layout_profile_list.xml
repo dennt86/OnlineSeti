@@ -50,6 +50,7 @@
 
             <TextView
                 android:id="@+id/profiles_empty_title"
+                android:accessibilityHeading="true"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:layout_marginTop="16dp"
@@ -69,6 +70,8 @@
 
             <com.google.android.material.button.MaterialButton
                 android:id="@+id/profiles_empty_update"
+                android:minHeight="48dp"
+                android:singleLine="false"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:layout_marginTop="16dp"
